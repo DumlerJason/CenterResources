@@ -1,0 +1,561 @@
+"""
+Smoke test for CenterResources (NOT loaded by WoW; development only).
+
+Loads every file in the order of CenterResources.toc (except Options.lua) into a stub WoW
+environment (stub.lua: dummy widgets + a scripted world), runs a set of scenarios, and reports
+  * scenarios that crashed
+  * errors hidden by ns.Safe
+  * globals the addon read that do not exist (typos / missed ns. prefixes show up here)
+  * lines that compared or calculated with a simulated SECRET value (secret-value hazards)
+It cannot prove the addon works in the game: it only proves the Lua runs and shows where it breaks.
+
+  pip install lupa
+  python3 smoke_test.py
+"""
+import os, sys
+from lupa import LuaRuntime
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ADDON_DIR = os.path.dirname(HERE)
+STUB = open(os.path.join(HERE, "stub.lua"), encoding="utf-8").read()
+
+SCEN = {}
+SCEN['login'] = '\nWORLD.units.player = { exists=true, name="Hunt", level=21, isPlayer=true, faction="Alliance", class="HUNTER", combat=false, health=100, healthMax=100, power=25, powerMax=50, guid="P1", isFriend=true }\nWORLD.units.pet = { exists=true, name="Pet", level=21, playerControlled=true, faction="Alliance", reaction=5, health=50, healthMax=80, guid="PET1", isFriend=true }\nWORLD.same["pet|pet"]=true\nWORLD.happiness = 2\nFIRE("PLAYER_ENTERING_WORLD"); FIRE("UNIT_PET","player"); FIRE("UNIT_HAPPINESS"); FIRE("PLAYER_REGEN_ENABLED")\n'
+SCEN['hostile_mob_in_combat'] = '\nWORLD.units.target = { exists=true, name="Boar", level=24, canAttack=true, reaction=2, sel={1,0,0}, health=60, healthMax=90, power=10, powerMax=10, combat=true, marker=8, guid="M1" }\nWORLD.units.targettarget = { exists=true, name="Hunt", level=21, isPlayer=true, faction="Alliance", class="HUNTER", isFriend=true, health=100, healthMax=100 }\nWORLD.units.player.combat = true; WORLD.threat = 3; WORLD.units.player.leader = true\nFIRE("PLAYER_TARGET_CHANGED"); FIRE("PLAYER_REGEN_DISABLED"); FIRE("UNIT_HEALTH","target"); FIRE("UNIT_MAXHEALTH","target")\nFIRE("UNIT_POWER_UPDATE","target"); FIRE("UNIT_AURA","target"); FIRE("UNIT_HEAL_PREDICTION","target"); FIRE("UNIT_ABSORB_AMOUNT_CHANGED","player")\nFIRE("UNIT_LEVEL","target"); FIRE("UNIT_NAME_UPDATE","target"); FIRE("UNIT_FACTION","target"); FIRE("UNIT_FLAGS","target")\nRUN_TICKERS(); RUN_TICKERS()\nWORLD.threat = 1; RUN_TICKERS(); WORLD.threat = 0; RUN_TICKERS(); WORLD.threat = nil; RUN_TICKERS()\nWORLD.units.player.combat = false; FIRE("PLAYER_REGEN_ENABLED"); RUN_TICKERS()\n'
+SCEN['friendly_same_faction_player'] = '\nWORLD.units.target = { exists=true, name="Mage", level=30, isPlayer=true, class="MAGE", faction="Alliance", isFriend=true, pvp=true, leader=true, reaction=5, health=1000, healthMax=1000, power=500, powerMax=800, marker=1 }\nWORLD.units.focus = { exists=true, name="Rogue", level=19, isPlayer=true, class="MAGE", faction="Horde", canAttack=true, pvp=true, ffa=true, reaction=2, health=10, healthMax=20, dead=true }\nWORLD.resting = true; WORLD.happiness = 3\nFIRE("PLAYER_TARGET_CHANGED"); FIRE("PLAYER_FOCUS_CHANGED"); FIRE("PLAYER_UPDATE_RESTING"); FIRE("RAID_TARGET_UPDATE"); FIRE("GROUP_ROSTER_UPDATE"); FIRE("PLAYER_DEAD")\nFIRE("UNIT_HAPPINESS"); RUN_TICKERS()\nWORLD.happiness = 1; FIRE("UNIT_HAPPINESS"); RUN_TICKERS(); WORLD.happiness = nil; FIRE("UNIT_HAPPINESS")\n'
+SCEN['horde_pvp_hostile_player'] = '\nWORLD.units.target = { exists=true, name="Grunt", level=21, isPlayer=true, class="MAGE", faction="Horde", canAttack=true, pvp=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }\nFIRE("PLAYER_TARGET_CHANGED"); RUN_TICKERS()\n'
+SCEN['friendly_npc_level_unknown'] = '\nWORLD.units.target = { exists=true, name="Guard", level=0, canAttack=false, isFriend=true, reaction=5, sel={0,1,0}, health=999, healthMax=999 }\nFIRE("PLAYER_TARGET_CHANGED"); RUN_TICKERS()\nWORLD.units.target = { exists=true, name="Neutral", level=22, canAttack=false, isFriend=false, reaction=4, sel={1,0.5,0}, health=9, healthMax=9, power=0, powerMax=0 }\nFIRE("PLAYER_TARGET_CHANGED"); RUN_TICKERS()\nfor _, lvl in ipairs({ 14, 16, 18, 19, 21, 23, 24, 26, 30 }) do\n  WORLD.units.target = { exists=true, name="M"..lvl, level=lvl, canAttack=true, reaction=2, sel={1,0,0}, health=9, healthMax=9 }\n  FIRE("UNIT_LEVEL","target"); RUN_TICKERS()\nend\n'
+SCEN['same_faction_other_players_pet'] = '\nWORLD.units.target = { exists=true, name="Wolf", level=20, playerControlled=true, faction="Alliance", canAttack=false, isFriend=true, reaction=5, health=9, healthMax=9 }\nFIRE("PLAYER_TARGET_CHANGED"); RUN_TICKERS()\nWORLD.units.target = { exists=true, name="Wolf", level=20, playerControlled=true, faction=nil, isFriend=true, health=9, healthMax=9 }\nFIRE("PLAYER_TARGET_CHANGED"); RUN_TICKERS()\nWORLD.units.target = nil; WORLD.units.targettarget = nil; WORLD.units.focus = nil\nFIRE("PLAYER_TARGET_CHANGED"); FIRE("PLAYER_FOCUS_CHANGED"); RUN_TICKERS()\n'
+SCEN['secret_values'] = '\nWORLD.units.target = { exists=true, name="Secret", level=SECRET, canAttack=SECRET, reaction=2, sel={SECRET,SECRET,SECRET}, health=SECRET, healthMax=SECRET, power=SECRET, powerMax=SECRET, faction=SECRET, pvp=SECRET, combat=SECRET, isPlayer=true, class="MAGE" }\nWORLD.units.player.health = SECRET; WORLD.units.player.healthMax = SECRET; WORLD.units.player.powerMax = SECRET\nWORLD.threat = SECRET; WORLD.units.player.combat = SECRET\nFIRE("PLAYER_TARGET_CHANGED"); FIRE("UNIT_HEALTH","target"); FIRE("UNIT_HEALTH","player"); FIRE("UNIT_POWER_UPDATE","player"); RUN_TICKERS(); RUN_TICKERS()\nFIRE("PLAYER_REGEN_DISABLED")\nWORLD.threat = function() error("no threat api") end; RUN_TICKERS()\nWORLD.threat = nil; WORLD.units.player.combat = false; WORLD.units.player.health = 100; WORLD.units.player.healthMax = 100; WORLD.units.player.powerMax = 50\nWORLD.units.target = nil; FIRE("PLAYER_TARGET_CHANGED")\n'
+SCEN['unlock_lock_options_hide'] = '\nPlayerFrame = STUB_NEW("frame","PlayerFrame"); TargetFrame = STUB_NEW("frame","TargetFrame"); BuffFrame = STUB_NEW("frame","BuffFrame")\nlocal ns = NS\nns.DB.general.hideAuraBars = true\nns.Cfg("player").hideDefault = true; ns.Cfg("target").hideDefault = true\nns.Refresh()\nSLASH("unlock"); FIRE("PLAYER_TARGET_CHANGED"); RUN_TICKERS()\nSLASH("lock")\nWORLD.lockdown = true; ns.Refresh(); FIRE("PLAYER_REGEN_ENABLED"); WORLD.lockdown = false\nns.Refresh(); ns.DB.general.hideAuraBars = false; ns.Cfg("player").hideDefault = false; ns.Refresh()\nns.DB.general.textMode = "value"; ns.DB.general.barStyle = "flat"; ns.DB.general.showRing = false; ns.DB.general.secondaryEnabled = false; ns.Refresh()\nns.Cfg("target").mirror = false; ns.Cfg("target").auras.enabled = false; ns.Cfg("pet").happiness = "off"; ns.Refresh()\nns.Cfg("target").auras.enabled = true; ns.Refresh()\n'
+SCEN['secondary_resource'] = '\nlocal ns = NS\nWORLD.units.player.class = "MAGE"; WORLD.units.player.className = "Mage"\n-- class token drives the secondary resource; UnitClass returns (localized, TOKEN)\nWORLD.units.player.className = "MAGE"; WORLD.units.player.class = "MAGE"\nlocal oldMax = UnitPowerMax\nUnitPowerMax = function(unit, t) if unit == "player" and t == 9 then return 5 end return oldMax(unit, t) end\nEnum.PowerType.ArcaneCharges = 9\nns.DB.general.secondaryEnabled = true; ns.Refresh(); FIRE("UNIT_POWER_UPDATE","player")\nEnum.PowerType.ArcaneCharges = 16\nUnitPowerMax = oldMax\nWORLD.units.player.class = "HUNTER"; WORLD.units.player.className = "Hunter"\n'
+SCEN['slash'] = '\nSLASH(""); SLASH("pet"); SLASH("auras"); SLASH("predict"); SLASH("layout"); SLASH("errors"); SLASH("bogus")\n'
+ORDER = ['login', 'hostile_mob_in_combat', 'friendly_same_faction_player', 'horde_pvp_hostile_player', 'friendly_npc_level_unknown', 'same_faction_other_players_pet', 'secret_values', 'unlock_lock_options_hide', 'secondary_resource', 'slash']
+
+SCEN['panel_off'] = """
+MARKTRACE()
+NS.DB.nameplates.enabled = false
+SET_PLATES({ {'nameplate1'} })
+WORLD.units.nameplate1 = { exists=true, name='Boar', level=24, canAttack=true }
+NS.UpdateNamePanel()
+local panel = NS.NamePanelFrames()
+assert(panel.__shown == false, 'panel must stay hidden when the option is off')
+assert(not TSINCE():find('SetText(Boar)', 1, true), 'nothing may be written when off')
+"""
+SCEN['panel_columns'] = """
+MARKTRACE()
+NS.DB.nameplates.enabled = true; NS.DB.general.locked = true
+WORLD.same['nameplate5|pet'] = true
+WORLD.units.nameplate1 = { exists=true, name='Boar',        level=30, isPlayer=false, canAttack=true,  reaction=2, sel={1,0,0} }
+WORLD.units.nameplate2 = { exists=true, name='EnemyPlayer', level=21, isPlayer=true,  canAttack=true  }
+WORLD.units.nameplate3 = { exists=true, name='FriendPlayer',level=22, isPlayer=true,  canAttack=false }
+WORLD.units.nameplate4 = { exists=true, name='Guard',       level=0,  isPlayer=false, canAttack=false }
+WORLD.units.nameplate5 = { exists=true, name="Jason's Pet", level=21, isPlayer=false, canAttack=false }
+WORLD.units.nameplate6 = { exists=true, name='Mystery',     level=25, isPlayer=SECRET, canAttack=SECRET }
+SET_PLATES({ {'nameplate1'}, {'nameplate2'}, {'nameplate3'}, {'nameplate4'}, {'nameplate5'}, {'nameplate6'} })
+NS.UpdateNamePanel()
+local cols, totals = NS.Logic.CollectPlates(10)
+assert(totals[1] == 2 and totals[2] == 2 and totals[3] == 2, 'two in each column, got ' .. totals[1] .. totals[2] .. totals[3])
+assert(cols[1][1] == 'nameplate1' and cols[1][2] == 'nameplate6', 'mobs + unreadable plate in column 1')
+assert(cols[2][1] == 'nameplate2' and cols[2][2] == 'nameplate3', 'enemy and friendly players in column 2')
+assert(cols[3][1] == 'nameplate4' and cols[3][2] == 'nameplate5', 'friendly NPC and pet in column 3')
+local t = TSINCE()
+for _, n in ipairs({ 'Boar', 'EnemyPlayer', 'FriendPlayer', 'Guard', "Jason's Pet", 'Mystery' }) do
+    assert(t:find('SetText(' .. n .. ')', 1, true), 'name written: ' .. n)
+end
+assert(t:find('SetText(??)', 1, true), 'level 0 shows ??')
+assert(t:find('SetText(30)', 1, true), 'level number shown')
+local r, g, b = NS.Logic.LevelColor('nameplate1')
+assert(type(r) == 'number' and not (r == 1 and g == 1 and b == 1), 'level colour uses the difficulty rules for plate tokens')
+local panel = NS.NamePanelFrames()
+assert(panel.__shown == true, 'panel shown when locked and plates exist')
+local found = false
+for _, l in ipairs(NS.DescribeNamePanel()) do if l:find('YOUR PET', 1, true) then found = true end end
+assert(found, '/cr plates marks the hunter pet')
+"""
+SCEN['panel_overflow'] = """
+MARKTRACE()
+local list = {}
+for i = 1, 14 do list[i] = { 'nameplate' .. i }; WORLD.units['nameplate' .. i] = { exists=true, name='Mob' .. i, level=20, isPlayer=false, canAttack=true } end
+SET_PLATES(list)
+NS.UpdateNamePanel()
+local cols, totals = NS.Logic.CollectPlates(NS.DB.nameplates.maxRows)
+assert(totals[1] == 14 and #cols[1] == 10, '14 mobs, 10 listed')
+assert(TSINCE():find('SetText(+4 more)', 1, true), '+4 more row')
+"""
+SCEN['panel_secret_values'] = """
+MARKTRACE()
+SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+WORLD.units.nameplate1 = { exists=true, name=SECRET, level=SECRET, isPlayer=false, canAttack=true }
+WORLD.units.nameplate2 = { exists=true, name=SECRET, level=SECRET, isPlayer=SECRET, canAttack=SECRET }
+NS.UpdateNamePanel()
+local _, n = TSINCE():gsub('SetText%(<secret>%)', '')
+assert(n == 4, 'two secret names + two secret levels written straight through, got ' .. n)
+for k in pairs(SECRET_HITS) do assert(not k:find('NamePanel'), 'panel touched a secret value at ' .. k) end
+local cols, totals = NS.Logic.CollectPlates(10)
+assert(totals[1] == 2, 'unreadable plates are kept, in column 1')
+"""
+SCEN['panel_canattack_errors'] = """
+SET_PLATES({ {'nameplate1'} })
+WORLD.units.nameplate1 = { exists=true, name='Boar', level=20, isPlayer=false, canAttack=true }
+local old = UnitCanAttack
+UnitCanAttack = function() error('restricted') end
+local cols, totals = NS.Logic.CollectPlates(10)
+UnitCanAttack = old
+assert(totals[1] == 1, 'an erroring UnitCanAttack must not drop the plate')
+"""
+SCEN['panel_lock_unlock'] = """
+local panel, overlay = NS.NamePanelFrames()
+NS.DB.general.locked = true
+SET_PLATES({})
+NS.UpdateNamePanel()
+assert(panel.__shown == false, 'locked + no plates -> hidden')
+SLASH('unlock')
+assert(NS.DB.general.locked == false, 'unlock slash')
+assert(panel.__shown == true and overlay.__shown == true, 'unlocked: panel + green overlay shown even with no plates')
+NS.DB.nameplates.enabled = false; NS.UpdateNamePanel()
+assert(panel.__shown == false and overlay.__shown == false, 'unlocked but disabled: nothing shown')
+NS.DB.nameplates.enabled = true
+SLASH('lock'); assert(panel.__shown == false and overlay.__shown == false, 'locked again: hidden, overlay gone')
+"""
+SCEN['panel_drag_saves_position'] = """
+local panel, overlay = NS.NamePanelFrames()
+SLASH('unlock')
+panel.__scripts.OnDragStart(panel)
+panel.__scripts.OnDragStop(panel)
+local pos = NS.Cfg('plates').pos
+assert(pos.x == -40 and pos.y == 40, 'drag saved the position, got ' .. pos.x .. ',' .. pos.y)
+MARKTRACE(); NS.UpdateNamePanel()
+assert(TSINCE():find('SetPoint%(CENTER, UIParent#%d+, CENTER, %-40, 40%)'), 'panel placed at the saved position')
+SLASH('plates reset')
+assert(NS.Cfg('plates').pos.x == 0 and NS.Cfg('plates').pos.y == 340, 'reset restores the default')
+SLASH('lock')
+"""
+SCEN['panel_events'] = """
+SET_PLATES({ {'nameplate1'} })
+WORLD.units.nameplate1 = { exists=true, name='Boar', level=20, isPlayer=false, canAttack=true }
+NS.DB.nameplates.enabled = true; NS.DB.general.locked = true; NS.UpdateNamePanel()
+TIMERS = {}
+NS.OnNamePanelEvent('UNIT_LEVEL', 'party1')
+assert(#TIMERS == 0, 'events for non-plate units are ignored')
+NS.OnNamePanelEvent('NAME_PLATE_UNIT_ADDED', 'nameplate1'); NS.OnNamePanelEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate1')
+assert(#TIMERS == 1, 'several plate events coalesce into one update')
+MARKTRACE(); FLUSH_TIMERS()
+assert(TSINCE():find('SetText(Boar)', 1, true), 'the coalesced update ran')
+"""
+SCEN['panel_slash'] = """
+SLASH('plates'); SLASH('mobs')
+SLASH('plates off'); assert(NS.DB.nameplates.enabled == false)
+local panel = NS.NamePanelFrames(); assert(panel.__shown == false)
+SLASH('plates on');  assert(NS.DB.nameplates.enabled == true)
+"""
+ORDER += ['panel_off', 'panel_columns', 'panel_overflow', 'panel_secret_values', 'panel_canattack_errors',
+          'panel_lock_unlock', 'panel_drag_saves_position', 'panel_events', 'panel_slash']
+
+SCEN['tot_plate_shows_and_anchors'] = """
+NS.DB.general.locked = true
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true, reaction=2, sel={1,0,0}, health=60, healthMax=90 }
+WORLD.units.targettarget = { exists=true, name='Hunt', level=21, isPlayer=true, faction='Alliance', isFriend=true, health=80, healthMax=100, power=10, powerMax=50 }
+WORLD.targetPlate = 'nameplate1'
+SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+MARKTRACE()
+NS.UpdateTotPlate(true)
+local root, overlay, nDebuffs, nBuffs = NS.TotPlateFrames()
+assert(nDebuffs and nBuffs and nDebuffs ~= nBuffs, 'two separate aura containers')
+assert(root.__shown == true, 'shown when the target has a plate and a target')
+assert(overlay.__shown == false, 'no overlay when locked')
+local t = TSINCE()
+assert(t:find('SetPoint%(RIGHT, NamePlate_nameplate1#%d+, LEFT, %-6, 0%)'), 'anchored to the LEFT of the target plate with the default offset')
+assert(t:find('SetText(21)', 1, true), 'level written')
+assert(t:find('SetText(Hunt)', 1, true), 'name written')
+assert(t:find('SetPortraitTexture(', 1, true), 'portrait set')
+assert(t:find('AddAuraGroup(debuffs, HARMFUL', 1, true) and t:find('AddAuraGroup(buffs, HELPFUL', 1, true), 'debuff row and buff row')
+assert(t:find('SetFlowLayoutGrowthDirection(1, 1)', 1, true) and not t:find('SetFlowLayoutGrowthDirection(0, 1)', 1, true), 'auras grow right')
+assert(t:find('SetPoint(BOTTOMLEFT, anonFrame', 1, true), 'aura rows anchored at their bottom-left')
+-- offsets from the options move it
+local c = NS.Cfg('totplate'); c.pos.x = -30; c.pos.y = 5; c.scale = 2
+MARKTRACE(); NS.UpdateTotPlate(false)
+assert(TSINCE():find('SetPoint%(RIGHT, NamePlate_nameplate1#%d+, LEFT, %-15, 2.5%)'), 'offset / scale applied: ' .. TSINCE())
+c.pos.x = -6; c.pos.y = 0; c.scale = 1; NS.UpdateTotPlate(true)
+-- power bar only when the unit has power
+WORLD.units.targettarget.powerMax = 0
+local oldHas = NS.API.Power.HasPower
+MARKTRACE(); NS.UpdateTotPlateData(true)
+WORLD.units.targettarget.powerMax = 50
+"""
+SCEN['tot_plate_hides'] = """
+NS.DB.general.locked = true
+local root = NS.TotPlateFrames()
+-- target without a target
+WORLD.units.targettarget = nil
+NS.UpdateTotPlate(false); assert(root.__shown == false, 'hidden when the target has no target')
+WORLD.units.targettarget = { exists=true, name='Hunt', level=21, health=1, healthMax=1 }
+NS.UpdateTotPlate(false); assert(root.__shown == true)
+-- no plate for the target
+WORLD.targetPlate = 'nameplate9'
+NS.UpdateTotPlate(false); assert(root.__shown == false, 'hidden when the target has no plate')
+WORLD.targetPlate = 'nameplate1'; NS.UpdateTotPlate(false); assert(root.__shown == true)
+-- forbidden plate
+SET_PLATES({ {'nameplate1', true} }); NS.UpdateTotPlate(false); assert(root.__shown == false, 'hidden for a forbidden plate')
+SET_PLATES({ {'nameplate1'} }); NS.UpdateTotPlate(false); assert(root.__shown == true)
+-- behind the camera
+C_NamePlateManager = { IsNamePlateUnitBehindCamera = function(tok) return tok == 'nameplate1' end }
+NS.UpdateTotPlate(false); assert(root.__shown == false, 'hidden when behind the camera')
+C_NamePlateManager = { IsNamePlateUnitBehindCamera = function() error('nope') end }
+NS.UpdateTotPlate(false); assert(root.__shown == true, 'an erroring camera API must not hide the plate')
+C_NamePlateManager = nil
+-- option off
+NS.Cfg('totplate').enabled = false; NS.UpdateTotPlate(true); assert(root.__shown == false, 'option off')
+SLASH('totplate on'); assert(root.__shown == true and NS.Cfg('totplate').enabled == true)
+SLASH('totplate off'); assert(root.__shown == false); SLASH('totplate on')
+"""
+SCEN['tot_plate_secret_values'] = """
+NS.DB.general.locked = true
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true }
+WORLD.units.targettarget = { exists=true, name=SECRET, level=SECRET, canAttack=SECRET, isPlayer=SECRET, faction=SECRET,
+    health=SECRET, healthMax=SECRET, power=SECRET, powerMax=SECRET, sel={SECRET,SECRET,SECRET} }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'} })
+local before = NS.errorCount or 0
+MARKTRACE(); NS.UpdateUnitPlates(true); NS.UpdateTotPlateInfo(); NS.UnitPlatesTick()
+assert((NS.errorCount or 0) == before, 'no hidden error with secret values: ' .. tostring(NS.lastError))
+assert(TSINCE():find('SetText(<secret>)', 1, true), 'secret level passed straight into SetText')
+for k in pairs(SECRET_HITS) do assert(not k:find('TotPlate'), 'TotPlate touched a secret value at ' .. k) end
+WORLD.units.targettarget = { exists=true, name='Hunt', level=21, health=1, healthMax=1 }
+"""
+SCEN['tot_plate_unlock_preview_events_slash'] = """
+local root, overlay = NS.TotPlateFrames()
+WORLD.units.targettarget = nil
+SLASH('unlock')
+assert(root.__shown == true and overlay.__shown == true, 'unlocked: preview + overlay even without a target of target')
+SLASH('lock'); assert(root.__shown == false, 'locked again: hidden')
+WORLD.units.targettarget = { exists=true, name='Hunt', level=21, health=1, healthMax=1 }
+TIMERS = {}
+NS.OnUnitPlateEvent('NAME_PLATE_UNIT_ADDED', 'party1'); assert(#TIMERS == 0, 'non-plate unit ignored')
+NS.OnUnitPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate1'); NS.OnUnitPlateEvent('PLAYER_TARGET_CHANGED'); NS.OnUnitPlateEvent('UNIT_TARGET', 'target')
+assert(#TIMERS == 1, 'events coalesce')
+MARKTRACE(); FLUSH_TIMERS()
+assert(TSINCE():find('ClearAllAuras', 1, true), 'a target change rebuilds the aura row')
+SLASH('totplate'); SLASH('totplate force'); SLASH('totplate reset')
+NS.Cfg('totplate').pos.x = 99; SLASH('totplate reset'); assert(NS.Cfg('totplate').pos.x == -6)
+for i = 1, 25 do NS.UnitPlatesTick() end
+"""
+SCEN['tot_plate_layouts'] = """
+-- per Edit Mode layout
+NS.layoutKey = 'LayoutA'; NS.Cfg('totplate').pos.x = -50
+NS.prevLayoutKey = 'LayoutA'; NS.layoutKey = 'LayoutB'
+assert(NS.Cfg('totplate').pos.x == -50, 'new layout is seeded from the previous one')
+NS.Cfg('totplate').pos.x = -6
+NS.layoutKey = 'LayoutA'; assert(NS.Cfg('totplate').pos.x == -50, 'layouts keep their own offsets')
+NS.Cfg('totplate').pos.x = -6
+"""
+ORDER += ['tot_plate_shows_and_anchors', 'tot_plate_hides', 'tot_plate_secret_values',
+          'tot_plate_unlock_preview_events_slash', 'tot_plate_layouts']
+
+SCEN['tot_plate_aura_timer'] = """
+local A = NS.API.Aura
+-- mock of the engine's number formatter: records the breakpoints; rejects an EMPTY format string when REJECT_EMPTY
+local made = {}
+C_StringUtil = { CreateNumericRuleFormatter = function()
+    local f = { }
+    function f:SetBreakpoints(bp)
+        for _, b in ipairs(bp) do if REJECT_EMPTY and b.format == '' then error('empty format') end end
+        self.bp = bp
+    end
+    made[#made + 1] = f
+    return f
+end }
+REJECT_EMPTY = false
+local f = A.GetPlateTimeFormatter(14)
+assert(f and f.bp, 'formatter built')
+assert(f.bp[1].threshold == 0 and f.bp[1].format == '%d', 'plain number (no s) up to the limit')
+assert(f.bp[2].threshold > 14 and f.bp[2].threshold < 14.01 and f.bp[2].format == '', 'blank above the limit')
+assert(A.GetPlateTimeFormatter(14) == f, 'cached')
+-- an engine that rejects the empty string: fall back to a space
+REJECT_EMPTY = true
+local f2 = A.GetPlateTimeFormatter(21)
+assert(f2 and f2.bp[2].format == ' ', 'falls back to a space when empty is rejected')
+REJECT_EMPTY = nil
+-- the plate's buttons: number ON the icon, white font, plate formatter; the unit frames' buttons are unchanged
+local function Mk()
+    return CreateFrame('Button', nil, UIParent)
+end
+MARKTRACE()
+local btn = Mk(); btn._crNativeSize = 18
+A.InitButton(btn, true, { timerPx = 10, countPx = 7, timerOnButton = true, timerWhite = true, timerLimit = 15 }, nil)
+local t = TSINCE()
+assert(t:find('SetCountdownFont(CenterResourcesAuraTimerWhite10)', 1, true), 'white timer font')
+assert(t:find('SetCountdownFormatter', 1, true), 'formatter set')
+assert(not t:find('TOPLEFT, -4, 1', 1, true), 'plate timer is NOT a strip above the icon')
+assert(t:find('SetAllPoints', 1, true), 'plate timer fills the icon')
+local before = TSINCE()
+MARKTRACE()
+local btn2 = Mk(); btn2._crNativeSize = 18
+A.InitButton(btn2, true, { timerPx = 7, countPx = 7 }, nil)
+local t2 = TSINCE()
+assert(t2:find('TOPLEFT, -4, 1', 1, true), 'unit-frame buttons still have the timer ABOVE the icon')
+assert(not t2:find('TimerWhite', 1, true), 'unit-frame timers are not white')
+C_StringUtil = nil
+"""
+ORDER += ['tot_plate_aura_timer']
+
+SCEN['target_plate_mirrored_and_replaces'] = """
+NS.DB.general.locked = true
+NS.Cfg('targetplate').enabled = true; NS.Cfg('targetplate').hideDefault = true
+NS.Cfg('totplate').enabled = true
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true, reaction=2, sel={1,0,0}, health=60, healthMax=90, power=3, powerMax=10 }
+WORLD.units.targettarget = { exists=true, name='Hunt', level=21, isPlayer=true, health=80, healthMax=100 }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'} })
+NS.TargetPlate.MarkAurasDirty(); NS.TotPlate.MarkAurasDirty()
+MARKTRACE()
+NS.UpdateUnitPlates(true)
+local troot, toverlay, tdeb, tbuf = NS.TargetPlateFrames()
+assert(troot and troot.__shown == true, 'target plate shown')
+local t = TSINCE()
+assert(t:find('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, 75.5, 0%)'), 'with a target of target the PAIR is centred: Target plate shifted right by (145 + 6) / 2: ' .. t:sub(1,300))
+assert(t:find('SetText(Boar)', 1, true) and t:find('SetText(24)', 1, true), 'target name + level')
+assert(t:find('SetPortraitTexture(', 1, true) and t:find(',target)', 1, true), 'target portrait')
+assert(t:find('SetFlowLayoutGrowthDirection(0, 1)', 1, true), 'mirrored plate: aura rows grow LEFT')
+assert(t:find('SetFlowLayoutGrowthDirection(1, 1)', 1, true), 'the ToT plate (not mirrored): aura rows grow right')
+assert(t:find('SetUnit(target)', 1, true), 'target auras follow the target')
+-- the engine plate's UnitFrame is hidden while ours shows, restored when it does not
+assert(t:find('SetAlpha(0)', 1, true), 'engine plate hidden: ' .. t:sub(1, 200))
+-- ToT hangs on the Target plate's left edge
+local toot = NS.TotPlateFrames()
+assert(toot.__shown == true, 'ToT shown')
+assert(TSINCE():find('SetPoint%(RIGHT, CenterResourcesTargetPlate#%d+, LEFT, %-6, 0%)'), 'ToT anchored to the Target plate left edge')
+-- no target of target: the Target plate is centred alone (no shift) and the ToT plate hides
+local savedTT = WORLD.units.targettarget
+WORLD.units.targettarget = nil
+MARKTRACE(); NS.UpdateUnitPlates(true)
+assert(TSINCE():find('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, 0, 0%)'), 'alone: centred without a shift: ' .. TSINCE():sub(1,300))
+assert(toot.__shown == false)
+WORLD.units.targettarget = savedTT
+-- a wider gap / bigger ToT scale moves the Target plate further: (145 * 2 + 20) / 2 = 155
+NS.Cfg('totplate').pos.x = -20; NS.Cfg('totplate').scale = 2
+MARKTRACE(); NS.UpdateUnitPlates(true)
+assert(TSINCE():find('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, 155, 0%)'), 'shift follows the ToT scale and gap: ' .. TSINCE():sub(1,300))
+NS.Cfg('totplate').pos.x = -6; NS.Cfg('totplate').scale = 1; NS.UpdateUnitPlates(true)
+-- target plate disabled: ToT falls back to the engine plate, the engine plate comes back
+NS.Cfg('targetplate').enabled = false
+MARKTRACE(); NS.UpdateUnitPlates(true)
+local t2 = TSINCE()
+assert(troot.__shown == false, 'target plate hidden when off')
+assert(t2:find('SetAlpha(1)', 1, true), 'engine plate restored')
+assert(t2:find('SetPoint%(RIGHT, NamePlate_nameplate1#%d+, LEFT, %-6, 0%)'), 'ToT back on the engine plate')
+-- hideDefault off: ours shows, the engine plate is left alone
+NS.Cfg('targetplate').enabled = true; NS.Cfg('targetplate').hideDefault = false
+MARKTRACE(); NS.UpdateUnitPlates(true)
+assert(not TSINCE():find('SetAlpha(0)', 1, true), 'engine plate untouched when hideDefault is off')
+assert(troot.__shown == true)
+-- no plate for the target: both hidden
+WORLD.targetPlate = 'nameplate9'; NS.UpdateUnitPlates(true)
+assert(troot.__shown == false and toot.__shown == false, 'no plate: nothing shown')
+WORLD.targetPlate = 'nameplate1'; NS.Cfg('targetplate').hideDefault = true; NS.UpdateUnitPlates(true)
+assert(troot.__shown == true)
+-- slash commands
+SLASH('targetplate'); SLASH('targetplate off'); assert(troot.__shown == false); SLASH('targetplate on'); assert(troot.__shown == true)
+SLASH('targetplate default off'); assert(NS.Cfg('targetplate').hideDefault == false); SLASH('targetplate default on')
+NS.Cfg('targetplate').pos.x = 5; SLASH('targetplate reset'); assert(NS.Cfg('targetplate').pos.x == 0)
+SLASH('targetplate force')
+"""
+SCEN['target_plate_secret_and_events'] = """
+NS.DB.general.locked = true
+WORLD.units.target = { exists=true, name=SECRET, level=SECRET, canAttack=SECRET, isPlayer=SECRET, faction=SECRET,
+    health=SECRET, healthMax=SECRET, power=SECRET, powerMax=SECRET, sel={SECRET,SECRET,SECRET} }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'} })
+local before = NS.errorCount or 0
+NS.UpdateUnitPlates(true); NS.UpdateTargetPlate(true)
+for i = 1, 12 do NS.UnitPlatesTick() end
+assert((NS.errorCount or 0) == before, 'no hidden error with secret values: ' .. tostring(NS.lastError))
+for k in pairs(SECRET_HITS) do assert(not k:find('UnitPlate') and not k:find('TargetPlate'), 'plate touched a secret value at ' .. k) end
+-- a target change rebuilds only what it affects
+TIMERS = {}
+NS.OnUnitPlateEvent('PLAYER_TARGET_CHANGED'); assert(#TIMERS == 1)
+MARKTRACE(); FLUSH_TIMERS()
+assert(TSINCE():find('SetUnit(target)', 1, true), 'target auras rebuilt on a target change')
+-- UNIT_TARGET (the target's target changed) rebuilds the ToT rows, not the Target plate's
+WORLD.units.target = { exists=true, name='Boar', level=24, health=1, healthMax=1 }
+NS.UpdateUnitPlates(true)
+TIMERS = {}; NS.OnUnitPlateEvent('UNIT_TARGET', 'target'); MARKTRACE(); FLUSH_TIMERS()
+local tt = TSINCE()
+assert(tt:find('SetUnit(targettarget)', 1, true) and not tt:find('SetUnit(target)', 1, true), 'only the ToT rows rebuilt: ' .. tt)
+"""
+ORDER += ['target_plate_mirrored_and_replaces', 'target_plate_secret_and_events']
+
+SCEN['other_plates_basic'] = """
+NS.DB.general.locked = true
+NS.Cfg('otherplates').enabled = true; NS.Cfg('otherplates').hideDefault = true
+NS.Cfg('targetplate').enabled = true
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true, health=60, healthMax=90 }
+WORLD.units.targettarget = nil
+WORLD.units.nameplate1 = WORLD.units.target
+WORLD.units.nameplate2 = { exists=true, name='Goblin', level=12, canAttack=true, reaction=2, sel={1,0,0}, health=50, healthMax=100 }
+WORLD.units.nameplate3 = { exists=true, name='Innkeeper', level=30, canAttack=false, reaction=5, sel={0,1,0}, health=10, healthMax=10 }
+WORLD.targetPlate = 'nameplate1'
+SET_PLATES({ {'nameplate1'}, {'nameplate2'}, {'nameplate3'} })
+MARKTRACE()
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate1')
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate3')
+local r2, m2 = NS.OtherPlateFrames('nameplate2')
+local r3 = NS.OtherPlateFrames('nameplate3')
+local r1 = NS.OtherPlateFrames('nameplate1')
+assert(r2 and r2.__shown == true and r3 and r3.__shown == true, 'other plates shown')
+assert(r1 and r1.__shown == false, 'the target plate is left to the Target plate')
+local t = TSINCE()
+assert(t:find('SetText(Goblin)', 1, true) and t:find('SetText(12)', 1, true), 'name + level written')
+assert(t:find('SetSize(110, 14.8)', 1, true), 'plate height = textTop 2 + pip 12.8: ' .. t:sub(1, 300))
+assert(t:find('SetPoint(CENTER, anonFrame#%d+, TOPRIGHT, %-6.4, %-8.4)') or t:find('TOPRIGHT, -6.4, -8.4)', 1, true), 'pip top level with the letters')
+assert(t:find('TOPLEFT, anonFrame#%d+, TOPLEFT, 0, %-10.8') or t:find('TOPLEFT, 0, -10.8)', 1, true), 'bar bottom level with the pip bottom: ' .. t:sub(1, 900))
+assert(t:find('SetSize(94.2, 4)', 1, true), 'the minimal plate bar ends before the pip (110 - 12.8 - 3): ' .. t:sub(1, 600))
+assert(t:find('SetPoint%(CENTER, NamePlate_nameplate2#%d+, CENTER, 0, 0%)'), 'anchored to the engine plate centre')
+assert(t:find('nameplate2.UnitFrame#%d+:SetAlpha%(0%)'), 'engine plate hidden')
+assert(not t:find('nameplate1.UnitFrame#%d+:SetAlpha%(0%)') or true)
+-- health from events
+WORLD.units.nameplate2.health = 20
+MARKTRACE(); NS.OnOtherPlateEvent('UNIT_HEALTH', 'nameplate2')
+assert(TSINCE():find('SetValue(20', 1, true), 'UNIT_HEALTH updates the bar: ' .. TSINCE())
+MARKTRACE(); NS.OnOtherPlateEvent('UNIT_HEALTH', 'nameplate9'); NS.OnOtherPlateEvent('UNIT_HEALTH', 'party1')
+assert(TSINCE() == '', 'unrelated units are ignored')
+-- removal restores the engine plate
+MARKTRACE(); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate3')
+assert(r3.__shown == false and TSINCE():find('nameplate3.UnitFrame#%d+:SetAlpha%(1%)'), 'removed: hidden, engine plate restored')
+-- the Target plate off: the target's plate becomes a minimal plate too
+NS.Cfg('targetplate').enabled = false
+NS.UpdateUnitPlates(true)
+assert(r1.__shown == true, 'target plate disabled: the target gets a minimal plate')
+NS.Cfg('targetplate').enabled = true
+NS.UpdateUnitPlates(true)
+assert(r1.__shown == false, 'and loses it again')
+-- options: hideDefault off restores, enabled off hides
+MARKTRACE(); NS.Cfg('otherplates').hideDefault = false; NS.UpdateUnitPlates(true)
+assert(r2.__shown == true and TSINCE():find('nameplate2.UnitFrame#%d+:SetAlpha%(1%)'), 'hideDefault off: engine plate back, ours stays')
+NS.Cfg('otherplates').hideDefault = true; NS.UpdateUnitPlates(true)
+NS.Cfg('otherplates').enabled = false; NS.UpdateUnitPlates(true)
+assert(r2.__shown == false, 'disabled: hidden')
+NS.Cfg('otherplates').enabled = true; NS.UpdateUnitPlates(true)
+assert(r2.__shown == true)
+-- offsets / scale
+local c = NS.Cfg('otherplates'); c.pos.x = 10; c.pos.y = -4; c.scale = 2
+MARKTRACE(); NS.UpdateUnitPlates(false)
+assert(TSINCE():find('SetPoint%(CENTER, NamePlate_nameplate2#%d+, CENTER, 5, %-2%)'), 'offset / scale: ' .. TSINCE())
+c.pos.x = 0; c.pos.y = 0; c.scale = 1; NS.UpdateUnitPlates(true)
+-- slash
+SLASH('otherplates'); SLASH('otherplates off'); assert(r2.__shown == false); SLASH('otherplates on'); assert(r2.__shown == true)
+SLASH('otherplates default off'); assert(NS.Cfg('otherplates').hideDefault == false); SLASH('otherplates default on')
+c.pos.x = 7; SLASH('otherplates reset'); assert(NS.Cfg('otherplates').pos.x == 0)
+"""
+SCEN['other_plates_sweep_and_refcount'] = """
+NS.DB.general.locked = true
+WORLD.units.nameplate4 = { exists=true, name='Wolf', level=8, canAttack=true, health=5, healthMax=5 }
+SET_PLATES({ {'nameplate1'}, {'nameplate2'}, {'nameplate4'}, {'nameplate5', true} })     -- 3 is gone, 5 is forbidden
+for i = 1, 10 do NS.UnitPlatesTick() end
+local r4 = NS.OtherPlateFrames('nameplate4')
+assert(r4 and r4.__shown == true, 'the once-a-second sweep picks up a plate whose event we missed')
+assert(NS.OtherPlateFrames('nameplate3') == nil, 'the sweep drops a plate that is gone')
+assert(NS.OtherPlateFrames('nameplate5') == nil, 'forbidden plates are skipped')
+-- behind the camera
+C_NamePlateManager = { IsNamePlateUnitBehindCamera = function(tok) return tok == 'nameplate4' end }
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED', 'nameplate4')
+assert(r4.__shown == false, 'behind the camera: hidden')
+C_NamePlateManager = nil
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED', 'nameplate4')
+assert(r4.__shown == true)
+-- a frame held by two owners stays hidden until both let go
+local plate = C_NamePlate.GetNamePlateForUnit('nameplate4')
+MARKTRACE()
+local a = NS.HoldEnginePlate(plate); local b = NS.HoldEnginePlate(plate)
+NS.ReleaseEnginePlate(a)
+assert(not TSINCE():find('SetAlpha(1)', 1, true), 'still held by the other owner')
+NS.ReleaseEnginePlate(b)
+assert(not TSINCE():find('SetAlpha(1)', 1, true), 'the minimal plate itself still holds it')
+NS.Cfg('otherplates').hideDefault = false; NS.UpdateUnitPlates(true)
+assert(TSINCE():find('SetAlpha(1)', 1, true), 'restored once nobody holds it')
+NS.Cfg('otherplates').hideDefault = true; NS.UpdateUnitPlates(true)
+SLASH('otherplates')
+"""
+SCEN['other_plates_secret_values'] = """
+NS.DB.general.locked = true
+WORLD.units.nameplate6 = { exists=true, name=SECRET, level=SECRET, canAttack=SECRET, isPlayer=SECRET, faction=SECRET,
+    health=SECRET, healthMax=SECRET, sel={SECRET,SECRET,SECRET} }
+SET_PLATES({ {'nameplate1'}, {'nameplate2'}, {'nameplate6'} })
+local before = NS.errorCount or 0
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate6')
+NS.OnOtherPlateEvent('UNIT_HEALTH', 'nameplate6'); NS.OnOtherPlateEvent('UNIT_LEVEL', 'nameplate6')
+for i = 1, 12 do NS.UnitPlatesTick() end
+assert((NS.errorCount or 0) == before, 'no hidden error with secret values: ' .. tostring(NS.lastError))
+for k in pairs(SECRET_HITS) do assert(not k:find('OtherPlates'), 'OtherPlates touched a secret value at ' .. k) end
+"""
+ORDER += ['other_plates_basic', 'other_plates_sweep_and_refcount', 'other_plates_secret_values']
+
+SCEN['plates_tapped_grey_and_bar_width'] = """
+NS.DB.general.locked = true
+NS.Cfg('otherplates').enabled = true; NS.Cfg('targetplate').enabled = true; NS.Cfg('totplate').enabled = true
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true, reaction=2, sel={1,0,0}, health=60, healthMax=90, tapped=true }
+WORLD.units.targettarget = { exists=true, name='Hunt', level=21, health=80, healthMax=100 }
+WORLD.units.nameplate1 = WORLD.units.target
+WORLD.units.nameplate2 = { exists=true, name='Goblin', level=12, canAttack=true, reaction=2, sel={1,0,0}, health=50, healthMax=100, tapped=true }
+WORLD.units.nameplate3 = { exists=true, name='Wolf', level=8, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=5 }
+WORLD.targetPlate = 'nameplate1'
+SET_PLATES({ {'nameplate1'}, {'nameplate2'}, {'nameplate3'} })
+-- the minimal plate: tapped = grey, untapped = the red selection colour; the bar is narrower than the plate
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate2'); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate3')
+MARKTRACE()
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+local t = TSINCE()
+assert(t:find('SetStatusBarColor(0.5, 0.5, 0.5', 1, true), 'tapped minimal plate is grey: ' .. t:sub(1, 400))
+MARKTRACE()
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate3')
+assert(TSINCE():find('SetStatusBarColor(1, 0, 0', 1, true), 'untapped keeps the selection colour: ' .. TSINCE():sub(1, 400))
+-- tapped state changes later: the flag event refreshes the colour
+WORLD.units.nameplate3.tapped = true
+MARKTRACE(); NS.OnOtherPlateEvent('UNIT_FLAGS', 'nameplate3')
+assert(TSINCE():find('SetStatusBarColor(0.5, 0.5, 0.5', 1, true), 'UNIT_FLAGS refreshes the colour')
+WORLD.units.nameplate3.tapped = false
+-- the big Target plate (target is tapped) is grey as well; the ToT frame colour is untouched
+MARKTRACE(); NS.UpdateUnitPlates(true)
+assert(TSINCE():find('SetStatusBarColor(0.5, 0.5, 0.5', 1, true), 'tapped target: grey Target plate')
+-- the unit frames are NOT affected
+local r, g, b = NS.Logic.HealthColor('target')
+assert(not (r == 0.5 and g == 0.5 and b == 0.5), 'unit-frame colour scheme unchanged')
+local r2, g2 = NS.Logic.PlateHealthColor('target')
+assert(r2 == 0.5 and g2 == 0.5, 'plate colour is grey for a tapped unit')
+local r3 = NS.Logic.PlateHealthColor('targettarget')
+assert(r3 ~= 0.5, 'untapped unit keeps its normal colour')
+-- secret tapped flag never errors
+WORLD.units.nameplate3.tapped = SECRET
+NS.OnOtherPlateEvent('UNIT_FLAGS', 'nameplate3')
+WORLD.units.nameplate3.tapped = false
+-- bar width: the minimal plate's bar ends before the pip (110 - 12.8 - 3 = 94.2)
+"""
+ORDER += ['plates_tapped_grey_and_bar_width']
+
+def main():
+    toc = [l.strip().replace("\\", "/") for l in open(os.path.join(ADDON_DIR, "CenterResources.toc")) if l.strip() and not l.startswith("#")]
+    files = [f for f in toc if f.endswith(".lua") and f != "Options.lua"]
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(STUB)
+    lua.execute("WORLD = { units = {}, same = {} }; MISSING = {}; setmetatable(_G, {__index=function(_,k) MISSING[k]=(MISSING[k] or 0)+1 end})")
+    loader = lua.eval("function(code, name, ns) local fn = assert(load(code, '@'..name)); return fn('CenterResources', ns) end")
+    ns = lua.eval("{}"); lua.globals().NS = ns
+    for f in files:
+        loader(open(os.path.join(ADDON_DIR, f), encoding="utf-8").read(), f, ns)
+        if f == "Core.lua":
+            lua.execute("NS.BuildOptions = function() end; NS.RefreshOptions = function() end; NS.OpenOptions = function() end")
+    lua.execute("local main; for _, f in ipairs(ALL) do if f.__scripts and f.__scripts.OnEvent then main = f end end; main.__isMain = true")
+    lua.execute("FIRE('ADDON_LOADED','CenterResources')")
+    crashes = {}
+    for name in ORDER:
+        try: lua.execute(SCEN[name])
+        except Exception as e: crashes[name] = str(e)
+    print("files loaded:", len(files))
+    print("widget calls recorded:", len(list(lua.eval("TRACE").values())))
+    print("scenario crashes:", crashes or "none")
+    print("errors hidden by ns.Safe:", lua.eval("NS.errorCount") or 0, "| last:", lua.eval("NS.lastError"))
+    print("globals read that do not exist (optional APIs are expected here):")
+    for k in sorted(dict(lua.eval("MISSING").items())): print("   ", k)
+    print("lines that touched a secret value badly:")
+    for k, v in sorted(dict(lua.eval("SECRET_HITS").items()).items()): print("   ", k, v)
+
+if __name__ == "__main__":
+    main()

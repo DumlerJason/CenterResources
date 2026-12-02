@@ -1,5 +1,7 @@
 local ADDON, ns = ...
 
+-- Event handling and start-up. Slash commands are in Slash.lua, timers in Tickers.lua.
+
 local ev = CreateFrame("Frame")
 local handlers = {}
 
@@ -90,37 +92,7 @@ function handlers.ADDON_LOADED(name)
     ns.Safe(ns.BuildOptions)
     ns.RefreshAll()
 
-    -- happiness changes slowly and event support varies, so also re-check every couple of seconds
-    C_Timer.NewTicker(2, function()
-        local pb = ns.blocks.pet
-        if pb and pb.root:IsShown() then ns.Safe(ns.UpdateHappiness, pb) end
-    end)
-
-    -- The target of target frame is driven ONLY by this timer (no unit events). Every 0.1s, while
-    -- the frame is shown, it re-reads everything except auras. Auras are drawn by the engine's
-    -- own aura container, which is set up when the frame shows (OnShow -> UpdateBlock).
-    C_Timer.NewTicker(0.1, function()
-        -- Target name/level colours depend on combat and PvP flag state, which change without a
-        -- dedicated event; refresh the target's name/level here too (cheap).
-        for _, key in ipairs({ "target", "focus" }) do
-            local fb = ns.blocks[key]
-            if fb and fb.root:IsShown() then
-                ns.Safe(ns.UpdateInfo, fb)
-                ns.Safe(ns.UpdateColors, fb)
-            end
-        end
-        local pb = ns.blocks.player
-        if pb and pb.root:IsShown() then ns.Safe(ns.UpdateGlow, pb) end
-        local tb = ns.blocks.targettarget
-        if tb and tb.root:IsShown() then
-            ns.Safe(ns.UpdateColors, tb)
-            ns.Safe(ns.UpdateHealth, tb)
-            ns.Safe(ns.UpdatePower, tb)
-            ns.Safe(ns.UpdatePortrait, tb)
-            ns.Safe(ns.UpdateInfo, tb)
-            ns.Safe(ns.UpdateIcons, tb)
-        end
-    end)
+    ns.StartTickers()
 
     for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER",
         "UNIT_DISPLAYPOWER", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED", "UNIT_LEVEL",
@@ -141,39 +113,3 @@ ev:SetScript("OnEvent", function(_, event, ...)
     if h then h(...) end
 end)
 ev:RegisterEvent("ADDON_LOADED")
-
-------------------------------------------------------------
--- Slash commands
-------------------------------------------------------------
-SLASH_CENTERRESOURCES1 = "/cr"
-SLASH_CENTERRESOURCES2 = "/centerres"
-SlashCmdList["CENTERRESOURCES"] = function(msg)
-    if not ns.DB then return end
-    local cmd = (msg or ""):lower():match("^(%S*)")
-
-    if cmd == "" or cmd == "options" or cmd == "config" then
-        ns.OpenOptions()
-    elseif cmd == "unlock" then
-        ns.DB.general.locked = false; ns.Refresh(); ns.RefreshOptions()
-        ns.Print("unlocked - drag the green boxes, then /cr lock")
-    elseif cmd == "lock" then
-        ns.DB.general.locked = true; ns.Refresh(); ns.RefreshOptions()
-        ns.Print("locked")
-    elseif cmd == "reset" then
-        wipe(ns.DB); ns.CopyDefaults(ns.DEFAULTS, ns.DB)
-        ns.Refresh(); ns.RefreshOptions()
-        ns.Print("all settings reset")
-    elseif cmd == "pet" then
-        for _, line in ipairs(ns.DescribeHappiness()) do ns.Print(line) end
-    elseif cmd == "auras" then
-        for _, line in ipairs(ns.DescribeAuraState()) do ns.Print(line) end
-    elseif cmd == "predict" then
-        for _, line in ipairs(ns.DescribePrediction()) do ns.Print(line) end
-    elseif cmd == "layout" then
-        ns.Print("current Edit Mode layout: " .. tostring(ns.layoutKey))
-    elseif cmd == "errors" then
-        ns.Print(ns.lastError and ("last error: " .. ns.lastError) or "no errors recorded")
-    else
-        ns.Print("/cr = settings, /cr unlock, /cr lock, /cr reset, /cr layout, /cr pet, /cr auras, /cr predict, /cr errors")
-    end
-end

@@ -6,7 +6,67 @@ Purpose of this file: if you start a NEW chat with Claude, upload the zip and sa
 needed to continue should be here: what the addon is, how it is built, what the user
 wants, what has been verified in game, and what is still open.
 
-Current version: 2.7.1  (see CenterResources.toc)
+Current version: 2.14.2  (see CenterResources.toc)
+2.14.2 = minimal plate alignment: the level pip's TOP is level with the top of the letters (Style.MINI.textTop = 2px below the
+         name row's top; tune it if the letters sit higher/lower on your font) and the health bar's BOTTOM edge is level with
+         the pip's bottom edge (bar y = plate height - barH; plate height = textTop + pipSize = 14.8). Bar still ends before the pip.
+2.14.1 = (1) minimal plates: the health bar is now as wide as the NAME (MINI.width - pipSize - pipGap = 94.2), so it no longer
+         runs under the level pip. (The minimal plates have no energy bar; the big plates' bars sit beside the portrait.)
+         (2) TAPPED units: every plate's health bar is GREY (0.5,0.5,0.5) while the unit is tapped by someone else -
+         new API.Unit.IsTapDenied (secret-safe; UnitIsTapDenied) and Logic.PlateHealthColor, used by the Target / ToT /
+         minimal plates. The unit FRAMES keep Logic.HealthColor unchanged (they do not grey tapped units; say if you want
+         that too). Minimal plates also listen to UNIT_FLAGS so a unit that gets tapped / untapped updates at once.
+         NOTE: API.Plain accepts NUMBERS only - use API.IsSecret for booleans / strings.
+2.14.0 = MINIMAL PLATES for every other nameplate (Frames/OtherPlates.lua). Per plate: name (white, left, Style.PLATE.nameFont),
+         small level pip on the right (Style.PLATE.pipSize / levelFont - the same pip as the big plates), thin health bar
+         underneath (Style.MINI.barH = 4, width MINI.width = 110) coloured with Logic.HealthColor (= the target frame
+         scheme; works for nameplate tokens). No portrait, power bar or auras ("yet"). Anchored CENTRE on the engine plate's
+         centre; the engine plate is hidden (alpha 0 on UnitFrame, ref-counted with the Target plate's hold - see
+         ns.HoldEnginePlate / ReleaseEnginePlate in UnitPlate.lua). The target's plate is excluded while the custom
+         Target plate is ENABLED (cfg), otherwise it gets a minimal plate too. Config ns.Cfg("otherplates") =
+         {enabled, hideDefault, scale, pos}, per Edit Mode layout. COST RULES FOLLOWED: no per-plate 10 Hz work; health =
+         UNIT_HEALTH / UNIT_MAXHEALTH events, add/remove = NAME_PLATE_UNIT_ADDED / REMOVED / BEHIND_CAMERA_CHANGED, name /
+         level / colour = UNIT_NAME_UPDATE / UNIT_LEVEL / UNIT_FACTION + a once-a-second sweep (ns.OtherPlatesTick, every
+         10th tick of the 0.1s ticker) that also reconciles the plate list. Frames are pooled per engine plate frame.
+         Options > Nameplate Settings now has sub-pages: Target | Target of Target | Other plates | Plate list.
+         /cr otherplates [on|off|reset|force|default on|off] (`default` also works for /cr targetplate).
+2.13.1 = Target + ToT plates are centred TOGETHER over the engine's target plate when the target has a target. The Target
+         plate gets an extra x shift = (ToT plate width x ToT scale + gap) / 2 to the right (gap = -totplate.pos.x), via the
+         new optional def.getShift in Frames/UnitPlate.lua (TargetPlate.lua supplies it; P.WouldShow / P.Width on the ToT
+         plate). Without a target of target the Target plate is centred alone. targetplate default pos is now 0,0 (the old
+         -17.5 "bars over the plate" default is gone); a layout that SAVED -17.5 keeps it until "Reset Target nameplate
+         position". The plate jumps by the shift when a target of target appears / disappears (intended).
+2.13.0 = TARGET NAMEPLATE replaced by the custom plate, MIRRORED (see section 11 item A, now done). Plate code made generic
+         (Frames/UnitPlate.lua; TotPlate.lua / TargetPlate.lua are instances). Target plate: portrait on the RIGHT, bars fill
+         from the portrait outward (reverse fill, the unit frames' convention), debuff row above the health bar and buff row
+         under the name both start next to the portrait and grow LEFT (anchor BOTTOMRIGHT, growth (0,1)), same
+         timer rules (white number on the icon, last 15s). Anchored CENTRE on the engine target plate's centre, default
+         offset -17.5,0 (puts the BARS over the engine plate, the portrait sticks out to the right) [changed in 2.13.1: 0,0 and the pair is centred]. The engine's own plate
+         is hidden (alpha 0 on plate.UnitFrame, else its children; SetAlpha hook; restored whenever ours is not showing)
+         unless cfg.hideDefault is off. Config ns.Cfg("targetplate") = {enabled, hideDefault, scale, pos}, per layout.
+         The ToT plate now anchors to the Target plate's LEFT edge while that shows. Options > Nameplate Settings: column 0 =
+         Target plate (show, hide default, X, Y, scale, reset), column 1 = ToT plate + the list panel check.
+         /cr targetplate [on|off|reset|force|default on|off]. Not done on the plate (not requested): bar text, aura filtering.
+2.12.3 = ToT nameplate aura TIMERS match the native nameplate auras: white number drawn ON the icon (centred, font
+         Style.TOTPLATE.auraTimerFont = 10), plain number with no "s", shown only in the last auraTimerLimit (15) seconds;
+         no sweep (unchanged). Implemented in API.Aura.InitButton through new optional `set` fields timerOnButton /
+         timerWhite / timerLimit (the unit frames do not pass them, so they are unchanged). The 15s rule uses the
+         engine's NumericRuleFormatter (API.Aura.GetPlateTimeFormatter): breakpoint 0 -> "%d", breakpoint limit+0.001 ->
+         BLANK text (tries "" then " "). Remaining time is secret in combat, so the engine must do the comparison.
+         The future Target nameplate must pass the same `set` fields.
+2.12.2 = ToT nameplate auras redone: TWO AuraContainers (not one with two groups). DEBUFFS in a row above the health bar,
+         BUFFS in a row under the name; both start at the LEFT (next to the portrait) and grow RIGHT (anchor BOTTOMLEFT,
+         SetFlowLayoutGrowthDirection(1, 1) - the unit frames' proven right-hand setup). Style.TOTPLATE.buffGap = space
+         between the name and the buff row (room for the timer text, which is drawn above the icons).
+2.12.1 = ToT nameplate: portrait 22 -> 33px (+50%), level pip 16 -> 12.8px (-20%, level font unchanged at 8), pip moved
+         down by Style.TOTPLATE.pipDrop (0.2 x the pip diameter, ~2.6px) below the portrait's bottom edge.
+2.12.0 = ToT nameplate look: PORTRAIT on the left (22px, same size as the old level pip), small LEVEL PIP under it, NAME under the bars.
+2.11.0 = TARGET OF TARGET NAMEPLATE (section 11) + new options tab "Nameplate Settings" (holds the ToT plate offset/scale/
+enable AND the nameplate list panel on/off, which moved there from the General tab).
+2.10.0 = NAMEPLATE LIST PANEL (section 11): replaces the 2.9.0 mob list above the target's plate.
+2.8.0 = REORGANISATION ONLY (no feature or behaviour change): UnitFrame.lua was split into API/, Logic/ and
+Frames/ files in preparation for nameplates / an enemy mob list. Older sections of this file still say
+"UnitFrame.lua"; use the lookup table in section 3 to find where each function lives now.
 BUILD NOTE (2.5.3): the LIVE aura path is now the engine's native AuraContainer (ns.UpdateAuras
 always uses it; the old icon-by-icon code is dead). Aura timer text is the engine's own Cooldown
 countdown, formatted by a custom NumericRuleFormatter (section 5, "Aura timer text"). A
@@ -78,28 +138,104 @@ Design preferences stated by the user (keep honouring these):
   * NEXT planned feature: combat-entry glow and threat-change glow (user is deciding
     how they should look).
 
+-------------------------------------------------------------------------------------------------------------------------------------------------------
+3. FILE MAP  (v2.8.0 layout)
 ------------------------------------------------------------------------------
-3. FILE MAP
-------------------------------------------------------------------------------
-CenterResources.toc   Interface 16001, SavedVariables: CenterResourcesDB,
-                      load order: Core.lua, UnitFrame.lua, Options.lua, Main.lua
-                      (Version 2.5.3.)
-Core.lua              Shared namespace (ns), DEFAULTS, CopyDefaults, Print, Safe (pcall wrapper
-                      that records errors), Edit Mode layout detection (ns.UpdateLayoutKey),
+Load order = order in CenterResources.toc. All files share one namespace table: `local ADDON, ns = ...`.
+Three layers, with one rule each (keep these when adding code):
+
+  API/     the ONLY files that call game-data globals (Unit*, power, threat, pet, aura widget, Edit Mode...).
+           Thin wrappers: same arguments, same return values (including secret values). Plain aliases such as
+           API.Unit.Exists = UnitExists; lazy wrappers for anything that may be missing on a client.
+  Logic/   decisions made FROM API values: colours, status flags, glow state. Returns plain numbers/tables.
+           No widgets, no CreateFrame, no SetPoint.
+  Frames/  widgets: create, lay out and update unit frames. Draws what Logic/ decided; reads data only through
+           ns.API / ns.Logic. (Widget calls such as bar:SetValue or GameTooltip are fine here.)
+
+Check for the first rule: no line outside API/ may contain Unit*(), GetRaidTargetIndex, IsResting,
+SetPortraitTexture, PowerBarColor, RAID_CLASS_COLORS, AbbreviateNumbers, C_PetInfo, C_EditMode ... except in comments.
+
+CenterResources.toc   Interface 16001, SavedVariables: CenterResourcesDB, version 2.8.0, load order.
+Core.lua              ns.API / ns.Logic / ns.Style tables, ns.blocks, ns.UNITS, ns.UNIT_LABELS, DEFAULTS, CopyDefaults,
+                      Print, Safe (pcall wrapper that records errors), Edit Mode layout key (ns.UpdateLayoutKey),
                       per-layout settings accessor ns.Cfg(unit) / ns.GetPos(unit).
-UnitFrame.lua         Everything visual: block (frame) creation, layout, updates for health,
-                      power, portrait, icons, secondary pips, auras (native AuraContainer +
-                      the aura time formatter), pet happiness, hiding Blizzard's default
-                      frames, refresh/combat deferral. ns.UNITS lists the frames.
-Options.lua           Settings panel (own widgets built from plain frames/textures, no
-                      Blizzard templates). Registers with the Settings API.
-Main.lua              Event frame, event handlers, slash commands, tickers (pet happiness
-                      every 2s; target of target every 0.1s, which also refreshes the target's name/level colours).
-Textures/             Mask.tga, Ring.tga, Pip.tga, Bar.tga (+ README.txt). Generated
-                      placeholders; the user may replace them with their own TGAs.
+Style.lua             Constants only: ns.Style.{ART, GLOW, PREDICT, PIP, BADGE_BG, PVP_COLORS, PVP_ICONS, PVP_TC}.
+API/Util.lua          API.Plain (readable number?), SafeTrue, IsSecret, Abbreviate, InCombatLockdown.
+API/Unit.lua          API.Unit.*: Exists, Name, Level, GUID, IsPlayer, Class, Reaction, FactionGroup, IsFriend, CanAttack,
+                      IsUnit, PlayerControlled, IsDeadOrGhost, IsPVP, IsPVPFreeForAll, IsGroupLeader, AffectingCombat,
+                      RaidTargetIndex, IsResting, SetPortrait, SetRaidMarker, HasSelectionColor/SelectionColor,
+                      ClassColor, ReactionColor.
+API/Health.lua        API.Health.Read, Max, MakePredictionCalculator(shieldAttached), ReadPrediction; ns.DescribePrediction.
+API/Power.lua         API.Power.Read, HasPower, BarColor, BarColorFor, FindSecondary, SecondaryCurrent.
+API/Threat.lua        API.Threat.Situation, HasStatusColor, StatusColor.
+API/Pet.lua           API.Pet.TEXTURE, IconUsable, Read; ns.DescribeHappiness.
+API/Aura.lua          API.Aura.CreateContainer, InitButton (native aura button setup), aura time formatter (45s/79m/12h/5d),
+                      aura fonts; ns.DescribeAuraState.
+API/EditMode.lua      API.EditMode.LayoutName.
+API/NamePlate.lua     API.NamePlate.ForUnit, All, IsForbidden, UnitToken (all raw C_NamePlate calls).
+Logic/Colors.lua      Logic.RingColor, HealthColor, LevelColor (+ the level-difficulty DIFF table, friendly-pet rule),
+                      Logic.SELECTION_UNITS = which units use selection colour / difficulty rules.
+Logic/Status.lua      Logic.ReadStatus(unit, out): exists, pvp, inCombat, resting, leader, marker (one snapshot).
+Logic/Threat.lua      Logic.ThreatColor, Logic.GlowState(locked) -> alpha, r, g, b.
+Logic/NamePanel.lua   Logic.ClassifyPlate(token) -> column 1/2/3, Logic.CollectPlates(limit) -> columns, totals,
+                      Logic.PlateLevel(token) (number, "??" or the secret value itself).
+Frames/Widgets.lua    ns.Widgets.{SetBarValue, SetBarText, MakeText, MakeBar, BarPath, MakeBadgeBG, ShowBadge, SavePosition},
+                      ns.AnchorTooltip, ns.GetUnitFrame.
+Frames/Block.lua      CreateBlock (every texture, bar, badge, secure button), ns.InitBlocks.
+Frames/Layout.lua     ns.LayoutBlock, ns.ApplyLock, ns.LayoutPips, LayoutPredict.
+Frames/Bars.lua       ns.UpdateHealth, UpdatePrediction, UpdatePower, UpdateSecondary.
+Frames/Info.lua       ns.UpdateColors, UpdatePortrait, UpdateInfo, UpdateIcons.
+Frames/Auras.lua      ns.LayoutAuras, ns.UpdateAuras (drives the native AuraContainers).
+Frames/Happiness.lua  ns.UpdateHappiness, ns.ShowHappinessTooltip.
+Frames/Glow.lua       ns.UpdateAlpha, ns.UpdateGlow (+ the fade state machine).
+Frames/Blizzard.lua   ns.ApplyBlizzard, ns.ApplyAuraBars (hide Blizzard's own frames).
+Frames/NamePanel.lua  The nameplate list panel: ns.UpdateNamePanel, ns.RequestNamePanel (coalesced, 1 update per frame),
+                      ns.OnNamePanelEvent (own event frame), ns.DescribeNamePanel (/cr plates).
+Frames/UnitPlate.lua  GENERIC custom nameplate: ns.NewUnitPlate(def) -> P with P.Update(force), P.UpdateData, P.UpdateInfo,
+                      P.UpdateAuras, P.Tick, P.Describe, P.Frames, P.IsShown, P.GetRoot. Also: ns.UpdateUnitPlates(force),
+                      ns.UnitPlatesTick (0.1s ticker), ns.OnUnitPlateEvent + ONE shared event frame (updates coalesced to
+                      the next frame), ns.EngineTargetPlate (engine plate usability check), ns.SetPlateForce, hiding of the
+                      engine's own plate (alpha 0 + SetAlpha hook, restored when not ours). Look: ns.Style.PLATE.
+Frames/OtherPlates.lua  minimal plates for all OTHER nameplate units (name, small level pip, thin health bar); see 2.14.0.
+Frames/TargetPlate.lua  the TARGET plate instance (mirrored: portrait right, rows grow left; replaces the engine plate).
+Frames/TotPlate.lua   the TARGET OF TARGET plate instance (portrait left, rows grow right); hangs on the Target plate's
+                      left edge while that shows, else on the engine plate. Old names kept: ns.UpdateTotPlate etc.
+Frames/Refresh.lua    ns.UpdateBlock, ns.RefreshAll, ns.Refresh.
+Options.lua           Settings panel (unchanged in 2.8.0).
+Tickers.lua           ns.StartTickers(): 2s pet happiness ticker, 0.1s ticker (target/focus info, player glow, ToT frame).
+Slash.lua             /cr commands.
+Main.lua              Event frame, event handlers, ADDON_LOADED start-up.
+DevTools/             smoke_test.py + stub.lua: runs the addon in a stub WoW environment (see section 9). Not loaded by WoW.
+Textures/             Managed by the USER and NOT included in the zips Claude receives (portrait/ring/pip/bar/glow TGAs,
+                      see section 7). Do not recreate it; the code expects the files to exist.
 PROJECT_NOTES.txt     This file (ignored by WoW).
 
-All files share one namespace table: `local ADDON, ns = ...` at the top of each file.
+Where did the old UnitFrame.lua functions go?
+  GetAuraTimeFormatter, MakeNativeAuraButton (now API.Aura.InitButton), aura fonts ....... API/Aura.lua
+  LayoutAuras, UpdateAuras ................................................................ Frames/Auras.lua
+  ReadHappiness, CallHappiness, HappyIconUsable, DescribeHappiness ........................ API/Pet.lua
+  UpdateHappiness, ShowHappinessTooltip, MOOD, HAPPY_COORDS ................................ Frames/Happiness.lua
+  MakePredictionCalculator (was ns.MakePredictionCalculator), the API half of UpdatePrediction,
+  DescribePrediction ...................................................................... API/Health.lua
+  HasPower, FindSecondary, SECONDARY table, PowerBarColor lookups .......................... API/Power.lua
+  UnitColor (ring), IsFriendlyPlayerPet, health-colour rules, DIFF / DifficultyColor /
+  PickLevelColor / SafeColor ............................................................... Logic/Colors.lua
+  ThreatColor, glow rules (from UpdateGlow) ................................................ Logic/Threat.lua
+  status flags read in UpdateIcons ......................................................... Logic/Status.lua
+  CreateBlock, InitBlocks .................................................................. Frames/Block.lua
+  LayoutBlock, ApplyLock, LayoutPips, LayoutPredict ........................................ Frames/Layout.lua
+  UpdateHealth, UpdatePrediction, UpdatePower, UpdateSecondary ............................. Frames/Bars.lua
+  UpdateColors, UpdatePortrait, UpdateInfo, UpdateIcons .................................... Frames/Info.lua
+  SetGlowColor, Approach, GlowOnUpdate, UpdateGlow, UpdateAlpha ............................ Frames/Glow.lua
+  BLIZZ, SetFrameHidden, ApplyBlizzard, ApplyAuraBars ...................................... Frames/Blizzard.lua
+  UpdateBlock, RefreshAll, Refresh ......................................................... Frames/Refresh.lua
+  SetBarValue, SetBarText, MakeText, MakeBar, BarPath, ShowBadge, SavePosition, AnchorTooltip  Frames/Widgets.lua
+  ART, GLOW, PREDICT, PIP, BADGE_BG, PVP_* constants ....................................... Style.lua
+  ReadLayoutName (Core.lua) ................................................................ API/EditMode.lua
+  the two C_Timer tickers (Main.lua) ....................................................... Tickers.lua
+  slash commands (Main.lua) ................................................................ Slash.lua
+Removed in 2.8.0 as dead code (never reached; set.icons was always empty): PositionIcon, DISPEL_COLORS,
+the `set.icons` loops in LayoutAuras / UpdateAuras and the `icons = {}` fields in CreateBlock.
 
 ------------------------------------------------------------------------------
 4. SAVED VARIABLES (CenterResourcesDB)
@@ -322,6 +458,8 @@ Combat handling
 /cr layout          print the current Edit Mode layout name
 /cr auras           diagnostics: AuraContainer state per unit
 /cr pet             diagnostics: what C_PetInfo.GetPetHappiness() returns, texture usable?
+/cr totplate        diagnostics for the Target of Target nameplate (why is it not showing?)
+/cr totplate on|off|reset   enable / disable it / default offset+scale (current Edit Mode layout)
 /cr errors          print the last error caught by ns.Safe (errors are hidden, not spammed)
 /cr reset           reset ALL settings (also available in the General tab)
 
@@ -356,12 +494,16 @@ a non-round portrait (not implemented; the simple "bars start at the ring" appro
 - Options UI uses only plain frames/textures + a few safe built-in fonts: no Blizzard
   widget templates (they change between clients).
 - Bump "## Version" in the .toc for every delivered build.
+- LAYERING (2.8.0): new code that reads game data goes into API/ (thin wrapper); anything that decides from that
+  data goes into Logic/; Frames/ only draws. Files that capture another file's functions as locals at load time
+  (e.g. `local Plain = ns.API.Plain`) must come LATER in the .toc than that file; call-time lookups
+  (`ns.LayoutAuras(...)`) have no such constraint. A new file must be added to the .toc.
 - When adding a per-frame option: add it to ns.DEFAULTS.units.* (all five units: player, target, targettarget, pet, focus),
   read it via ns.Cfg(), apply it in LayoutBlock / the relevant Update function, add a
   control in Options.lua (BuildUnitTab), and make sure existing saves pick it up
   (CopyDefaults does this automatically).
 
-Update flow (UnitFrame.lua):
+Update flow (Frames/Refresh.lua and the Update* functions in Frames/):
   ns.RefreshAll()  -> for each block: set bar textures, LayoutBlock, ApplyLock,
                       ApplyBlizzard, UpdateBlock
   ns.UpdateBlock() -> UpdateColors, UpdateHealth, UpdatePower, UpdatePortrait, UpdateInfo,
@@ -379,6 +521,14 @@ secondary row +2, aura containers +2, portrait frame +3 (disc, portrait, ring), 
 - Edit the .lua files in a working copy of the CenterResources folder (small python
   replace patches with assert-exactly-once checks work well).
 - Aura/format APIs: check warcraft.wiki.gg (Widget API / ScriptObject pages) before using them.
+- DevTools/smoke_test.py (2.8.0): `pip install lupa`, then `python3 DevTools/smoke_test.py`. Loads every .toc file into
+  a stub WoW (dummy widgets that record every call, a scripted world with simulated SECRET values), runs ~10 scenarios
+  (login, hostile mob in combat, friendly player, PvP, level colours, pets, secret values, unlock/lock, slash, and 9 nameplate-panel
+  scenarios: columns, overflow, secret names/levels, erroring UnitCanAttack, lock/unlock, drag + save, events) and
+  reports crashes, hidden errors, reads of non-existent globals and lines that touched a secret value. In 2.8.0 the
+  same scenarios were run against the OLD UnitFrame.lua and the new files: 17,740 recorded widget calls were
+  identical in 3 environments (normal, optional APIs missing, Edit Mode layout present). The only difference was
+  the file name inside a hidden error message. It cannot prove behaviour in the game.
 - Syntax check every file: `pip install lupa --break-system-packages`, then load each file
   with Lua `load()` (Lua 5.5 in lupa; only syntax is verified, not WoW behaviour).
 - Logic tests with stubbed WoW globals have been used for Core.lua (layout switching,
@@ -401,6 +551,23 @@ per-layout positions, focus frame, buffs/debuffs display and border colours, aur
 Also confirmed: native AuraContainer auras display with engine countdown text on the custom frames.
 
 NOT yet confirmed (uncertain APIs - ask the user how they behave):
+  - TARGET OF TARGET NAMEPLATE (2.11.0, stub-tested only): anchoring our frame to the engine's target plate works and
+    follows it; the default offset (-6,0) lines up with the plate's left edge (plate frame width/height on Forever is
+    unknown - the offsets in Options exist for that); 2.12.2: the buff row under the name is anchored BOTTOMLEFT with
+    growth (1,1) - wrapping to a 2nd line would grow UPWARD over the name (unverified; auraMax 6 x 20px > bar width);
+    2.14.0 (stub-tested only): the minimal plate's placement (CENTRE on CENTRE of the engine plate, offset 0,0) sits where
+    the engine plate's name/bar used to be; performance with ~40 plates (sweep + UNIT_HEALTH events); that hiding every
+    plate's UnitFrame does not break clicking / tab-targeting; that UNIT_HEALTH fires for nameplate tokens on Forever
+    (if bars lag, the once-a-second sweep still corrects them); friendly "names only" plates (no health bar by default)
+    now get a bar too.
+    2.13.0 (stub-tested only): hiding the engine's target plate (plate.UnitFrame alpha 0) really hides it on Forever, and
+    stays hidden (the engine may reset alpha every frame - the hook should catch it; if both plates show, try
+    /cr targetplate and report the 'has UnitFrame' line); the default offset -17.5,0 lines the BARS up with the engine
+    plate; the ToT plate hanging on the Target plate's left edge (offset -6) has a sensible gap; mirrored aura rows
+    (anchor BOTTOMRIGHT, growth 0,1) pack against the portrait; clicking the hidden engine plate still targets.
+    2.12.3: the BLANK-text breakpoint of the plate timer formatter really hides the number above 15s (if long buffs show
+    a number, or the formatter message "Plate aura time formatter failed" appears, this is the place to look);
+    /cr totplate output; the 7th tab "Nameplate Settings" (130px wide) fits the panel.
   - The aura time formatter output (79m / 12h / 5d, rounding up, boundaries at 60s/99m/99h).
   - Target of Target frame: appears/clears with the target's target; health/power follow via the
     0.1s ticker; auras update on a ToT switch; "Hide Blizzard's default frame" really hides
@@ -415,8 +582,86 @@ If something errors: /cr errors and paste the text.
 
 ------------------------------------------------------------------------------
 11. ROADMAP / OPEN IDEAS
+
+NEXT (agreed with the user, in this order; NOT started - do not do them until asked):
+  A. [DONE in 2.13.0 - the Target nameplate replacement; the text below is the original plan] TARGET NAMEPLATE: once the look and feel of the ToT nameplate is approved, give the TARGET nameplate the same
+     treatment (same portrait / level-pip / bars / name / aura-row design). Reuse the ToT plate code
+     (Frames/TotPlate.lua) rather than copying it - make the plate builder generic over the unit token and the anchor.
+     Open questions to ask first: whether it replaces or sits beside the engine's own plate, and where it anchors.
+  A2. AURA FILTERING ON THE PLATES (user idea, parked - "will eat a ton of tokens to research"): the plates show up to 6
+     debuffs + 6 buffs with no filtering. The engine's default plates show only YOUR debuffs on the target, and your buffs
+     on the target only if the system option for that is on. Research first what the AuraContainer group filter strings
+     allow (e.g. "HARMFUL|PLAYER") and whether there is a CVar / API to read the system option. Also note: some auras
+     (stuns etc.) show no timer on the plate; for the PLAYER they appear in the big warning frame - how pets / other
+     units behave is unknown.
+  A3. OTHER PLATES (2.14.0 follow-ups, parked): auras on the minimal plates (user said "not yet"); maybe a threat colour or
+     a cast bar; the same aura filtering question as A2.
+  B. REGULAR (custom unit) FRAMES - new options for the bar orientation: health and mana bars VERTICAL, both on the
+     same side of the portrait, "etc." (the user will give the rest of the list when we start). Per frame and per Edit
+     Mode layout like every other frame option. Touches Frames/Layout.lua (bar geometry, shield / heal prediction
+     fill direction, glow 9-slice, text anchors), Frames/Block.lua and Options.lua. Ask for the full list first.
 ------------------------------------------------------------------------------
-Next (user is deciding the look):
+NAMEPLATES / ENEMY MOB LIST (planned; the 2.8.0 reorganisation was done to prepare for it)
+  User decisions so far:
+    * ENEMY nameplates only.
+    * Only the CURRENT TARGET's nameplate shows detailed information (auras etc.).
+    * Idea: a FFXIV-style combat mob list, merged into the nameplates (non-target plates drawn above the target
+      plate) rather than a separate panel. Goal: less information overload and less nameplate stacking.
+    * Most of what a unit frame shows (name, level + colour, health, power, status icons, marker, auras) is wanted on
+      nameplates too, everything except the portrait. So plates should reuse Logic/ (Colors, Status, Threat) and API/.
+  Where it plugs in:
+    * (2.10.0) NAMEPLATE LIST PANEL (Frames/NamePanel.lua). The 2.9.0 idea of a list anchored above the target's
+      plate was dropped: default plates cannot be moved, and a plate behind the camera is not drawn, so anything
+      anchored to it can end up off screen. Instead ONE panel of our own lists every plate the client reports
+      (C_NamePlate.GetNamePlates), as "(level pip) name", in three columns:
+        1 mobs and enemies   attackable NPCs, and anything whose answers are unreadable (secret) - never dropped
+        2 players            UnitIsPlayer, friendly or unfriendly
+        3 others             non-attackable NPCs, pets, minions (your own hunter pet is marked "YOUR PET" in /cr plates)
+      Names are white. The level goes in the unit frames' pip (W.MakeBadgeBG, same artwork and colours), coloured with the
+      same difficulty rules as the target frame (Logic.LevelColor now also accepts "nameplateN" tokens through
+      Logic.UsesSelectionColor); level 0 / unknown shows "??"; a secret level is passed straight into SetText.
+      No sorting, merging or comparing by name or level (they may be secret): the order is the client's.
+      Lock / unlock: the same ns.DB.general.locked as the unit frames (/cr unlock, Options > Lock frames). Unlocked shows the
+      green "drag to move" overlay and a minimum-size panel so there is something to drag (only while the option is on);
+      locked it only exists while there are plates, and its mouse is off so it never blocks clicks.
+      Position and scale are per Edit Mode layout in ns.Cfg("plates") (DEFAULTS.units.plates, default 0,340).
+      Settings: ns.DB.nameplates {enabled=false, maxRows=10 (then "+N more"), colWidth=150, fontSize=12}.
+      Option: Options > Nameplate Settings > "Show nameplate list panel", /cr plates on|off, /cr plates reset (position), /cr plates (diagnostics).
+      Updates are EVENT driven from the panel's own event frame (NAME_PLATE_UNIT_ADDED / REMOVED, UNIT_NAME_UPDATE,
+      UNIT_LEVEL, UNIT_FACTION; only nameplate tokens count), coalesced to one update per frame. No ticker.
+    * Hunter pet problem (user report): the pet's default plate shows only a name and "<owner>'s Pet" - Blizzard's "names only"
+      style for friendly units, no health. The panel does not change that plate; it lists the pet because the client still
+      reports a plate (and token) for it, IF the game's friendly nameplate options for pets/NPCs are on. Showing pet health on
+      the panel (not requested yet) would be a later step; /cr plates says whether the pet's plate is reported at all.
+    * UNTESTED IN THE GAME. Things to confirm with `/cr plates` (out of and in combat, enemies + players + pet nearby):
+      plates for mobs behind the camera are reported (C_NamePlateManager.IsNamePlateUnitBehindCamera / event
+      NAME_PLATE_UNIT_BEHIND_CAMERA_CHANGED exist, suggesting they are); names, levels, UnitIsPlayer and UnitCanAttack are
+      readable for nameplate tokens in combat; the pet plate appears; moving/showing/hiding our panel in combat works.
+    * Logic.SELECTION_UNITS (Logic/Colors.lua) decides which unit tokens use selection colour / difficulty colours:
+      add the nameplate tokens (or make it a function) so plate health/level colours reuse the same rules.
+    * Logic.ReadStatus(unit, out) takes a reusable table, so a plate row can call it without creating garbage.
+    * Blocks are keyed by a fixed unit list (ns.UNITS, DEFAULTS.units, ns.Cfg(unit), per-layout settings). Plates are
+      a POOL of reusable frames with changing unit tokens ("nameplate1".."nameplate40"): they need their own settings
+      (probably one shared plate config per layout) rather than per-unit entries.
+    * Do NOT use the 0.1s ticker for plates (Tickers.lua): up to 40 plates = 400 updates/s. Use NAME_PLATE_UNIT_ADDED /
+      NAME_PLATE_UNIT_REMOVED and UNIT_* events registered for the plate tokens.
+    * Auras only on the target's plate: one AuraContainer pair (like a block) that is re-pointed at the target plate
+      (SetUnit) instead of one per plate; API.Aura.CreateContainer / InitButton can be reused.
+  OPEN QUESTIONS to test on Forever BEFORE designing (all UNTESTED; Claude cannot run WoW):
+    * Under the secret-value rules, which values of "nameplateN" units are readable in combat (name, GUID, health,
+      threat status, level)? A list that sorts by health/threat or merges duplicate mobs by name/GUID may not be possible.
+    * Can an addon anchor to, hide or re-parent the default nameplate frames (C_NamePlate.GetNamePlateForUnit) in combat?
+    * Does UnitThreatSituation("player", "nameplateN") (per-mob threat) return usable data?
+    * Are enemy nameplates enabled by the user (CVar), and can the addon rely on that?
+  SECRET-VALUE AUDIT (found while reorganising; behaviour unchanged, these fail silently inside ns.Safe or a pcall):
+    * Frames/Info.lua UpdateInfo: `lvl > 0` on a raw UnitLevel (CONFIRMED by the smoke test to error on a secret level;
+      the rest of UpdateInfo, including the level colour, is skipped).
+    * API/Power.lua HasPower: `UnitPowerMax(unit) > 0` (inside a pcall, so it falls back to "has power": safe).
+    * Frames/Bars.lua UpdateSecondary / Frames/Layout.lua LayoutPips: `for i = 1, n` and `n * size` on the secondary
+      resource max (code review only; a secret max would error. Matters for classes with a secondary resource, not Hunter).
+    * Frames/Info.lua UpdateIcons: `PVP_COLORS[st.pvp]` where st.pvp comes from UnitFactionGroup (code review only: a
+      secret faction used as a table key would error).
+  Original next feature (still open):
   * Combat-entry glow and threat-change glow. Open design questions: where it appears (pulse
     on the ring / glow behind the portrait / frame outline), colours (threat: grey/yellow/
     orange/red or custom), steady vs pulsing, TGA support, which frames (player only or
@@ -455,6 +700,28 @@ Later:
 2.7.0 THIS BUILD = 2.6.6 + (1) health bar is green for pets of same-faction players (target/ToT/focus),
       otherwise UnitSelectionColor as before; (2) incoming heals (translucent white) and (3) shields (translucent
       light yellow) on the player and target frames (see "Incoming heals and shields" in section 5). UNTESTED in game.
+2.12.0 = 2.11.0 + ToT nameplate left side redone: round masked portrait (ring colour = reaction/class, follows the
+      "show ring" setting, reuses ns.UpdatePortrait via a stand-in table) instead of the big level pip; the level is now a
+      small pip (16px, font 8) centred on the portrait's bottom edge; the unit's name is centred under the bars (width =
+      bar width, no wrapping, anchored to the power bar so it does not move when that hides). Portrait / name / level
+      refresh on target changes and once a second, bars every 0.1s. Unlock preview shows the player's portrait and a
+      grey "Name". Sizes: ns.Style.TOTPLATE (portraitSize, pipSize, levelFont, nameFont, nameGap). Stub-tested only.
+2.11.0 = 2.10.0 + Target of Target nameplate (Frames/TotPlate.lua) drawn to the LEFT of the target's nameplate:
+      [level pip][health bar], power bar under it (only if the unit has power), one aura row above the health bar
+      (debuffs then buffs in one AuraContainer, right-aligned, growing left). Settings in ns.Cfg("totplate")
+      {enabled=true, scale=1, pos={x=-6,y=0}} = offset of the plate's RIGHT edge from the target plate's LEFT edge,
+      per Edit Mode layout. Options: new tab "Nameplate Settings" (enable, X/Y offset, scale, reset, and the nameplate
+      list panel checkbox, moved from General). Hidden when the target has no usable plate (none / forbidden / behind
+      camera) or no target. Unlocked (/cr unlock) it shows an empty green preview next to the target's plate.
+      Not shown on the plate: name and bar text (not requested). New API.NamePlate.IsDrawn / IsBehindCamera.
+      0.1s ticker calls ns.TotPlateTick (one frame, not per plate). Stub-tested only; NOT yet run in the game.
+2.10.0 = 2.9.0 with the target-plate mob list REPLACED by the nameplate list panel (3 columns, lock/unlock, per-layout
+      position, Logic/NamePanel.lua + Frames/NamePanel.lua). W.MakeBadgeBG moved out of CreateBlock (pure move; the
+      unit frames make identical widget calls to 2.9.0 in the stub). Default OFF. Stub-tested only; NOT yet run in the game.
+2.9.0 = 2.8.0 + experimental enemy mob list above the target's nameplate (removed in 2.10.0).
+2.8.0 = 2.7.1 with the code reorganised into API/, Logic/ and Frames/ plus Style.lua, Tickers.lua, Slash.lua and DevTools/
+      (section 3). NO behaviour change; dead aura-icon code removed. Verified only by syntax check and by the stub-environment
+      comparison described in section 9 (NOT yet run in the game: load it and check frames, auras, glow, options, pet happiness).
 2.7.1 = 2.7.0 + NEW glow rules: UnitThreatSituation("player") 1-3 -> GetThreatStatusColor; nil/0 (or unreadable) while
       UnitAffectingCombat -> combat red; otherwise none. "Targeted by hostile" scan (nameplates etc.) REMOVED. UNTESTED.
 2.6.6 = 2.6.5 + glow rules (SUPERSEDED by 2.7.1): not in combat = none; in combat and targeted by a hostile unit = red;

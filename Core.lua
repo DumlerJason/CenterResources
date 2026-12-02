@@ -1,5 +1,22 @@
 local ADDON, ns = ...
 
+------------------------------------------------------------
+-- Addon-wide namespace layout (see PROJECT_NOTES.txt, section 3)
+--   ns.API    thin wrappers over WoW / client APIs. ONLY files in API/ call game-data globals.
+--   ns.Logic  decisions made from API values (colours, status flags, glow state). No widgets.
+--   ns.Style  constants for artwork, colours and sizes (Style.lua).
+--   Frames/   widgets: creating, laying out and updating unit frames.
+------------------------------------------------------------
+ns.API   = {}
+ns.Logic = {}
+ns.Style = {}
+
+-- The frames the addon builds, and the table that holds them (ns.blocks[unit]).
+ns.blocks = {}
+ns.UNITS = { "player", "target", "targettarget", "pet", "focus" }
+-- Names shown on the unlock overlay (anything not listed is just the capitalised unit token).
+ns.UNIT_LABELS = { targettarget = "Target of Target" }
+
 ns.TEX  = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\"
 ns.FLAT = "Interface\\Buttons\\WHITE8X8"
 
@@ -19,6 +36,14 @@ ns.DEFAULTS = {
         secondarySize    = 12,
         hideAuraBars     = false,     -- hide Blizzard's own buff/debuff bars
     },
+    -- Nameplate list panel: every available nameplate (name + level) in three columns.
+    -- Its position / scale are per Edit Mode layout, in units.plates below.
+    nameplates = {
+        enabled   = false,   -- Options > General, or /cr plates on|off
+        maxRows   = 10,      -- names per column; more show as "+N more"
+        colWidth  = 150,
+        fontSize  = 12,
+    },
     -- These are the TEMPLATE for a layout that has no settings yet (and the migration source).
     units = {
         player = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 64, barLength = 190, barOverlap = 4, barHeight = 18,
@@ -29,6 +54,14 @@ ns.DEFAULTS = {
                    showName = false, showIcons = true, mirror = false, pos = { x = -440, y = -190 } },
         targettarget = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
                    showName = true,  showIcons = true, mirror = true,  pos = { x = 440,  y = 200  } },
+        plates = { scale = 1, pos = { x = 0, y = 340 } },   -- the nameplate list panel (not a unit frame)
+        -- Target of Target nameplate: pos = offset (px) of its right edge from the LEFT edge of the target's nameplate
+        totplate = { enabled = true, scale = 1, pos = { x = -6, y = 0 } },
+        -- Minimal plates for every other unit: pos = offset (px) from the centre of the engine's plate
+        otherplates = { enabled = true, hideDefault = true, scale = 1, pos = { x = 0, y = 0 } },
+        -- Target nameplate: pos = offset (px) from the centre of the engine's target plate. The plate is centred on it
+        -- alone, or - when the target has a target - the Target + ToT plates are centred on it as a pair.
+        targetplate = { enabled = true, hideDefault = true, scale = 1, pos = { x = 0, y = 0 } },
         focus  = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
                    showName = true,  showIcons = true, mirror = true,  pos = { x = 440,  y = -190 } },
     },
@@ -78,34 +111,11 @@ end
 ------------------------------------------------------------
 -- Edit Mode layout awareness
 -- Positions are stored per Edit Mode layout (by layout name).
+-- (Reading the active layout name from the client lives in API/EditMode.lua.)
 ------------------------------------------------------------
-local function ReadLayoutName()
-    -- Preferred: Blizzard's own manager knows the active layout (presets included).
-    if EditModeManagerFrame and EditModeManagerFrame.GetActiveLayoutInfo then
-        local ok, info = pcall(EditModeManagerFrame.GetActiveLayoutInfo, EditModeManagerFrame)
-        if ok and type(info) == "table" and type(info.layoutName) == "string" then
-            return info.layoutName
-        end
-    end
-    -- Fallback: raw API. Preset layouts (Modern, Classic) come first in the index
-    -- space but are not in the returned list.
-    if C_EditMode and C_EditMode.GetLayouts then
-        local ok, info = pcall(C_EditMode.GetLayouts)
-        if ok and type(info) == "table" and info.activeLayout then
-            local idx = info.activeLayout
-            if idx == 1 then return "Modern" end
-            if idx == 2 then return "Classic" end
-            local entry = info.layouts and info.layouts[idx - 2]
-            if entry and entry.layoutName then return entry.layoutName end
-            return "Layout" .. idx
-        end
-    end
-    return nil
-end
-
 -- Returns true if the active layout changed.
 function ns.UpdateLayoutKey()
-    local key = ReadLayoutName() or ns.layoutKey or "default"
+    local key = ns.API.EditMode.LayoutName() or ns.layoutKey or "default"
     if key ~= ns.layoutKey then
         ns.prevLayoutKey = ns.layoutKey
         ns.layoutKey = key

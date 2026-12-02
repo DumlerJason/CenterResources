@@ -319,6 +319,96 @@ local function BuildGeneralTab(content)
     Register(lf)
 end
 
+local function BuildNameplateTab(content)
+    local function Apply() ns.UpdateUnitPlates(true) end      -- the plates depend on each other: update all of them
+
+    -- sub-pages (same pattern as the unit tabs' Frame / Auras pages)
+    local PAGES = { "Target", "Target of Target", "Other plates", "Plate list" }
+    local pages, sw = {}, {}
+    local function ShowPage(i)
+        for j, p in ipairs(pages) do p:SetShown(j == i) end
+        for j, btn in ipairs(sw) do btn.sel:SetShown(j == i) end
+    end
+    local bx = 0
+    for i, label in ipairs(PAGES) do
+        local p = CreateFrame("Frame", nil, content); p:SetAllPoints(content)
+        pages[i] = p
+        local w = (i == 2) and 130 or 100
+        local btn = NewButtonBase(content, w)
+        btn:SetPoint("TOPLEFT", bx, 0)
+        bx = bx + w + 6
+        btn.text:SetText(label)
+        btn.sel = btn:CreateTexture(nil, "ARTWORK")
+        btn.sel:SetPoint("BOTTOMLEFT"); btn.sel:SetPoint("BOTTOMRIGHT"); btn.sel:SetHeight(3)
+        btn.sel:SetColorTexture(0.95, 0.78, 0.2, 1)
+        btn:SetScript("OnClick", function() ShowPage(i) end)
+        sw[i] = btn
+    end
+    ShowPage(1)
+
+    local function Note(page, row, text)
+        local nf = CreateFrame("Frame", nil, page)
+        nf:SetSize(560, 60)
+        nf:SetPoint("TOPLEFT", page, "TOPLEFT", 0, -(row + 0.65) * ROW_H)
+        local nt = nf:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+        nt:SetPoint("TOPLEFT")
+        nt:SetWidth(560); nt:SetJustifyH("LEFT")
+        function nf:Refresh()
+            nt:SetText(text .. " Saved for the current Edit Mode layout: |cff33ccff" .. tostring(ns.layoutKey or "unknown") .. "|r.")
+        end
+        Register(nf)
+    end
+
+    -- one plate's controls: show, (hide default), X, Y, scale, reset
+    local function PlateControls(page, key, short, hasDefaultOption, note)
+        local function C() return ns.Cfg(key) end
+        local row = 0
+        Place(NewCheck(page, "Show " .. short, function() return C().enabled end,
+            function(v) C().enabled = v; Apply() end), page, 0, row + 0.65)
+        row = row + 1
+        if hasDefaultOption then
+            Place(NewCheck(page, "Hide the default nameplate", function() return C().hideDefault end,
+                function(v) C().hideDefault = v; Apply() end), page, 0, row + 0.65)
+            row = row + 1
+        end
+        Place(NewSlider(page, "Horizontal offset", -300, 300, 0.5,
+            function() return C().pos.x end, function(v) C().pos.x = v; Apply() end, " px"), page, 0, row + 0.65)
+        Place(NewSlider(page, "Vertical offset", -150, 150, 0.5,
+            function() return C().pos.y end, function(v) C().pos.y = v; Apply() end, " px"), page, 0, row + 1.65)
+        Place(NewSlider(page, "Scale", 0.5, 2, 0.05,
+            function() return C().scale end, function(v) C().scale = v; Apply() end), page, 0, row + 2.65)
+        Place(NewButton(page, "Reset position", 160, function()
+            local d, c = ns.DEFAULTS.units[key], C()
+            c.pos.x, c.pos.y, c.scale = d.pos.x, d.pos.y, d.scale
+            Apply()
+            ns.RefreshOptions()
+        end), page, 0, row + 3.65)
+        Note(page, row + 4.6, note)
+    end
+
+    PlateControls(pages[1], "targetplate", "the Target nameplate", true,
+        "The Target nameplate replaces the look of your target's nameplate (portrait on the right). It is centred over the " ..
+        "default plate; when your target has a target, the Target and Target of Target plates are centred together " ..
+        "(these offsets move the pair).")
+    PlateControls(pages[2], "totplate", "the Target of Target nameplate", false,
+        "The Target of Target nameplate hangs on the Target plate's left edge; the offsets are measured from it " ..
+        "(negative X = a gap).")
+    PlateControls(pages[3], "otherplates", "minimal nameplates for all other units", true,
+        "Every other nameplate gets a minimal plate: name, a small level pip and a thin health bar (no auras yet). " ..
+        "The offsets move each plate from the centre of its default plate.")
+
+    -- the nameplate list panel (a global option, not per layout)
+    Place(NewCheck(pages[4], "Show nameplate list panel",
+        function() return ns.DB.nameplates.enabled end,
+        function(v) ns.DB.nameplates.enabled = v; ns.UpdateNamePanel() end), pages[4], 0, 0.65)
+    local lf = CreateFrame("Frame", nil, pages[4])
+    lf:SetSize(560, 40)
+    lf:SetPoint("TOPLEFT", pages[4], "TOPLEFT", 0, -1.7 * ROW_H)
+    local lt = lf:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+    lt:SetPoint("TOPLEFT"); lt:SetWidth(560); lt:SetJustifyH("LEFT")
+    lt:SetText("This option applies to all layouts. Move the panel with /cr unlock.")
+end
+
 function ns.RefreshOptions()
     for _, c in ipairs(controls) do c:Refresh() end
 end
@@ -335,8 +425,16 @@ function ns.BuildOptions()
     sub:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
     sub:SetText("Texture files live in Interface/AddOns/CenterResources/Textures (see README.txt). Restart the game after changing them.")
 
-    local tabNames = { "General", "Player", "Target", "ToT", "Pet", "Focus" }
-    local tabKeys  = { nil, "player", "target", "targettarget", "pet", "focus" }
+    -- { label, button width, unit token (unit tabs) | builder function }
+    local TABS = {
+        { "General",            66, nil,            BuildGeneralTab },
+        { "Player",             62, "player" },
+        { "Target",             62, "target" },
+        { "ToT",                44, "targettarget" },
+        { "Pet",                44, "pet" },
+        { "Focus",              56, "focus" },
+        { "Nameplate Settings", 130, nil,           BuildNameplateTab },
+    }
     local tabs = {}
 
     local function Select(i)
@@ -346,10 +444,12 @@ function ns.BuildOptions()
         end
     end
 
-    for i, name in ipairs(tabNames) do
-        local btn = NewButtonBase(panel, 90)
-        btn:SetPoint("TOPLEFT", 16 + (i - 1) * 96, -64)
-        btn.text:SetText(name)
+    local x = 16
+    for i, def in ipairs(TABS) do
+        local btn = NewButtonBase(panel, def[2])
+        btn:SetPoint("TOPLEFT", x, -64)
+        x = x + def[2] + 4
+        btn.text:SetText(def[1])
         btn.sel = btn:CreateTexture(nil, "ARTWORK")
         btn.sel:SetPoint("BOTTOMLEFT"); btn.sel:SetPoint("BOTTOMRIGHT"); btn.sel:SetHeight(3)
         btn.sel:SetColorTexture(0.95, 0.78, 0.2, 1)
@@ -357,7 +457,7 @@ function ns.BuildOptions()
         local content = CreateFrame("Frame", nil, panel)
         content:SetPoint("TOPLEFT", 16, -104)
         content:SetSize(580, 300)
-        if tabKeys[i] then BuildUnitTab(content, tabKeys[i]) else BuildGeneralTab(content) end
+        if def[3] then BuildUnitTab(content, def[3]) else def[4](content) end
 
         btn:SetScript("OnClick", function() Select(i) end)
         tabs[i] = { btn = btn, content = content }

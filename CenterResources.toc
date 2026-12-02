@@ -2,9 +2,48 @@
 ## Title: CenterResources
 ## Notes: Round portrait unit frames with horizontal health/power bars for player, target, target of target, pet and focus.
 ## Author: You
-## Version: 2.7.1
+## Version: 2.14.2
 ## SavedVariables: CenterResourcesDB
+
+# Namespace, defaults, per-layout settings
 Core.lua
-UnitFrame.lua
+Style.lua
+
+# API layer: the only files that call game-data globals
+API\Util.lua
+API\Unit.lua
+API\Health.lua
+API\Power.lua
+API\Threat.lua
+API\Pet.lua
+API\Aura.lua
+API\EditMode.lua
+API\NamePlate.lua
+
+# Logic layer: decisions made from API values (no widgets)
+Logic\Colors.lua
+Logic\Status.lua
+Logic\Threat.lua
+Logic\NamePanel.lua
+
+# Frames: widgets, layout, updates
+Frames\Widgets.lua
+Frames\Block.lua
+Frames\Layout.lua
+Frames\Bars.lua
+Frames\Info.lua
+Frames\Auras.lua
+Frames\Happiness.lua
+Frames\Glow.lua
+Frames\Blizzard.lua
+Frames\NamePanel.lua
+Frames\UnitPlate.lua
+Frames\TargetPlate.lua
+Frames\TotPlate.lua
+Frames\OtherPlates.lua
+Frames\Refresh.lua
+
 Options.lua
+Tickers.lua
+Slash.lua
 Main.lua
