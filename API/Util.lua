@@ -26,3 +26,32 @@ function API.Abbreviate(v)
 end
 
 API.InCombatLockdown = InCombatLockdown
+
+-- This addon's version, from the .toc ("## Version"). nil if the client cannot tell.
+function API.AddonVersion()
+    local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    if not get then return nil end
+    local ok, v = pcall(get, ADDON, "Version")
+    if ok and type(v) == "string" and v ~= "" then return v end
+    return nil
+end
+
+-- Does the client have this texture atlas? (C_Texture.GetAtlasInfo). false when the API is missing or errors.
+-- (Not cached here: the elite pips cache their decision per kind, Widgets.lua.)
+function API.AtlasExists(name)
+    if not name or not (C_Texture and C_Texture.GetAtlasInfo) then return false end
+    local ok, info = pcall(C_Texture.GetAtlasInfo, name)
+    return ok and info ~= nil and info ~= false
+end
+
+-- This addon's memory use in KB (Blizzard's counter, which includes garbage not yet collected), or nil.
+local function ReadAddonMemory()
+    UpdateAddOnMemoryUsage()
+    return GetAddOnMemoryUsage(ADDON)
+end
+function API.AddonMemoryKB()
+    if not (UpdateAddOnMemoryUsage and GetAddOnMemoryUsage) then return nil end
+    local ok, kb = pcall(ReadAddonMemory)
+    if ok and type(kb) == "number" then return kb end
+    return nil
+end

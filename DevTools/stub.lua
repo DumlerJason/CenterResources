@@ -104,7 +104,15 @@ UIParent = STUB_NEW("frame", "UIParent")
 GameTooltip = STUB_NEW("frame", "GameTooltip")
 GameFontNormalSmall = STUB_NEW("font", "GameFontNormalSmall")
 function CreateFont(name) local f = STUB_NEW("font", name); _G[name] = f; return f end
-function hooksecurefunc(f, m, fn) T("hooksecurefunc(" .. ser(f) .. "," .. tostring(m) .. ")") end
+function hooksecurefunc(f, m, fn)
+    T("hooksecurefunc(" .. ser(f) .. "," .. tostring(m) .. ")")
+    if type(f) == "table" and type(m) == "string" and fn then      -- really hook it, like the game does
+        local orig = f[m]
+        if type(orig) == "function" then
+            rawset(f, m, function(self, ...) local r = orig(self, ...); fn(self, ...); return r end)
+        end
+    end
+end
 function RegisterUnitWatch(f) T("RegisterUnitWatch(" .. ser(f) .. ")") end
 function UnregisterUnitWatch(f) T("UnregisterUnitWatch(" .. ser(f) .. ")") end
 function unpack_(...) return ... end

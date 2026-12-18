@@ -4,6 +4,7 @@ local ADDON, ns = ...
 local API = ns.API
 local S = ns.Style
 local ART, GLOW, PREDICT, PIP = S.ART, S.GLOW, S.PREDICT, S.PIP
+local W = ns.Widgets
 
 ------------------------------------------------------------
 -- Layout (out of combat only; protected frames)
@@ -211,6 +212,12 @@ function ns.LayoutBlock(b)
         b.happyHit:SetSize(B, B)
     end
 
+    -- elite pip: centred on the OUTER end of the health bar (the end away from the portrait), same badge size as the level
+    if b.elite then
+        local outer = c.mirror and "RIGHT" or "LEFT"      -- mirror = health on the right
+        W.PlaceElitePip(b.elite, C * ns.Style.ELITE.frameBadge, b.health, outer, 0, 0)
+    end
+
     b.name:ClearAllPoints()
     b.name:SetPoint("TOP", b.health, "BOTTOM", 0, -2)
     b.name:SetShown(c.showName)
@@ -222,6 +229,7 @@ function ns.LayoutBlock(b)
 
     ns.LayoutAuras(b, L, overlap, D, not c.mirror)
     LayoutPredict(b, L)
+    ns.LayoutFrameCastBar(b)          -- Target frame only: the cast bar under the health bar / name
 
     -- unlock overlay extents
     local ext = L - overlap + 6

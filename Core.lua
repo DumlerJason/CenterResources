@@ -49,7 +49,7 @@ ns.DEFAULTS = {
         player = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 64, barLength = 190, barOverlap = 4, barHeight = 18,
                    showName = false, showIcons = true, mirror = false, pos = { x = 0,    y = -190 } },
         target = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 56, barLength = 170, barOverlap = 4, barHeight = 16,
-                   showName = true,  showIcons = true, mirror = true,  pos = { x = 0,    y = 200  } },
+                   showName = true,  showIcons = true, mirror = true,  castbar = true, pos = { x = 0,    y = 200  } },
         pet    = { enabled = true, happiness = "auto", hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.9, countScale = 0.4 }, scale = 0.5, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
                    showName = false, showIcons = true, mirror = false, pos = { x = -440, y = -190 } },
         targettarget = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
@@ -58,10 +58,10 @@ ns.DEFAULTS = {
         -- Target of Target nameplate: pos = offset (px) of its right edge from the LEFT edge of the target's nameplate
         totplate = { enabled = true, scale = 1, pos = { x = -6, y = 0 } },
         -- Minimal plates for every other unit: pos = offset (px) from the centre of the engine's plate
-        otherplates = { enabled = true, hideDefault = true, scale = 1, pos = { x = 0, y = 0 } },
+        otherplates = { enabled = true, hideDefault = true, matchAlpha = true, rangeFade = true, scale = 1, pos = { x = 0, y = 0 } },
         -- Target nameplate: pos = offset (px) from the centre of the engine's target plate. The plate is centred on it
         -- alone, or - when the target has a target - the Target + ToT plates are centred on it as a pair.
-        targetplate = { enabled = true, hideDefault = true, scale = 1, pos = { x = 0, y = 0 } },
+        targetplate = { enabled = true, hideDefault = true, castbar = true, scale = 1, pos = { x = 0, y = 0 } },
         focus  = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
                    showName = true,  showIcons = true, mirror = true,  pos = { x = 440,  y = -190 } },
     },

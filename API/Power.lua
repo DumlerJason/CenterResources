@@ -13,8 +13,10 @@ function P.Read(unit)
 end
 
 -- Does this unit have a power bar at all? (A secret max counts as "yes".)
+-- The comparison stays INSIDE the protected function: a secret max errors there and counts as "yes".
+local function PowerMaxPositive(unit) return UnitPowerMax(unit) > 0 end
 function P.HasPower(unit)
-    local ok, res = pcall(function() return UnitPowerMax(unit) > 0 end)
+    local ok, res = pcall(PowerMaxPositive, unit)
     if ok then return res end
     return true
 end

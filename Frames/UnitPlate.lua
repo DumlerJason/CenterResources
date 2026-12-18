@@ -7,6 +7,7 @@ local ADDON, ns = ...
 --   [debuff row, grows right]                     [debuff row, grows left]
 --   [portrait] [health bar    ]                   [health bar    ] [portrait]
 --   [level pip][power bar     ]                   [power bar     ][level pip ]
+--   (elite pip, when the unit is a gold / silver elite: the size of the level pip, just ABOVE the portrait)
 --              [   name       ]                   [   name       ]
 --              [buff row, grows right]            [buff row, grows left]
 --
@@ -26,11 +27,15 @@ local ADDON, ns = ...
 --                                                  group of plates centred; may change from one update to the next
 --   hidesEngine = true               the anchor is the ENGINE plate and cfg.hideDefault hides it
 --   dirtyEvents = { PLAYER_TARGET_CHANGED = true, ... }   events after which the aura rows are rebuilt
+--   frameLevel = number               Z order inside the BACKGROUND strata (Style.PLATE.levelTarget / levelTot)
+--   castbar    = "castbar"          optional: build a cast bar for the unit (Frames/CastBar.lua), shown while
+--                                    ns.Cfg(key)[castbar] is true. It sits under the buff row, or directly under the
+--                                    name while the unit has no buffs.
 -- }
 -- Everything is created lazily, and every update is safe to call at any time.
 local API, Logic = ns.API, ns.Logic
 local U, NP, Pw = API.Unit, API.NamePlate, API.Power
-local T, PIP, ART = ns.Style.PLATE, ns.Style.PIP, ns.Style.ART
+local T, PIP, ART, CAST = ns.Style.PLATE, ns.Style.PIP, ns.Style.ART, ns.Style.CAST
 local W = ns.Widgets
 
 local plates = {}              -- every plate, in creation order (the Target plate must be updated before ToT)
@@ -53,18 +58,37 @@ end
 -- keeps it at 0 - the same method as Frames/Blizzard.lua, without the hit-rect change (the plate stays clickable).
 -- Plates are pooled, so whatever we hide is restored as soon as it is not ours any more.
 local held, hooked = {}, {}
+local desired = {}                                -- the alpha the ENGINE wanted for a frame we hold at 0
 local settingAlpha = false
+local alphaListener                               -- function(frame): the engine changed a held frame's alpha
+
+-- The minimal plates follow the engine plate's fade (distance, occlusion...): they register here.
+function ns.SetEngineAlphaListener(fn) alphaListener = fn end
+
+-- The alpha the engine wants for this plate's (hidden) UnitFrame, or nil when unknown.
+function ns.EngineDesiredAlpha(plate)
+    local uf = plate and plate.UnitFrame
+    return uf and desired[uf] or nil
+end
 
 local function Hold(f)
     if not hooked[f] then
         hooked[f] = true
         hooksecurefunc(f, "SetAlpha", function(self, a)
-            if held[self] and a ~= 0 and not settingAlpha then
-                settingAlpha = true
-                self:SetAlpha(0)
-                settingAlpha = false
+            if held[self] and not settingAlpha then
+                if a ~= 0 then
+                    desired[self] = a             -- remember what the engine wanted, then keep the frame invisible
+                    settingAlpha = true
+                    self:SetAlpha(0)
+                    settingAlpha = false
+                end
+                if alphaListener then alphaListener(self) end
             end
         end)
+    end
+    if not held[f] then
+        local cur = f:GetAlpha()
+        if type(cur) == "number" and cur > 0 then desired[f] = cur end
     end
     held[f] = (held[f] or 0) + 1                  -- reference count: several owners may hold the same frame
     settingAlpha = true
@@ -76,7 +100,9 @@ local function Release(f)
     local n = (held[f] or 0) - 1
     if n > 0 then held[f] = n return end          -- somebody else still wants it hidden
     held[f] = nil
-    f:SetAlpha(1)
+    local a = desired[f] or 1
+    desired[f] = nil
+    f:SetAlpha(a)                                 -- back to what the engine wanted (not a flat 1)
 end
 
 local function EngineFrames(plate)
@@ -112,7 +138,7 @@ function ns.NewUnitPlate(def)
     local UNIT = def.unit
     local mirrored = def.mirrored and true or false
 
-    local root, health, power, pip, level, portrait, ring, nameText, overlay
+    local root, health, power, pip, level, portrait, ring, nameText, overlay, castbar, castEntry, elite
     local state = { shown = false, auraDirty = false, ticks = 0 }
     local engine = { owner = nil, frames = {} }
     local rows = {
@@ -133,20 +159,21 @@ function ns.NewUnitPlate(def)
         local near, far = mirrored and "RIGHT" or "LEFT", mirrored and "LEFT" or "RIGHT"   -- portrait side / bar side
 
         root = CreateFrame("Frame", def.frameName, UIParent)
-        root:SetFrameStrata("LOW")
+        root:SetFrameStrata(T.strata)
+        root:SetFrameLevel(def.frameLevel or T.levelGeneric)    -- set BEFORE the children are made: they follow it
         root:SetSize(D + T.portraitGap + T.barW, T.barH + T.gap + T.powerH)
         root:EnableMouse(false)
         root:Hide()
         local lvl = root:GetFrameLevel()
 
-        health = W.MakeBar(root)
+        health = W.MakeBar(root, T.solidAlpha)
         health:SetFrameLevel(lvl + 1)
         health:SetSize(T.barW, T.barH)
         health:SetPoint("TOP" .. far, root, "TOP" .. far, 0, 0)
         health:SetReverseFill(mirrored)            -- fills away from the portrait
         health.text:Hide()
 
-        power = W.MakeBar(root)
+        power = W.MakeBar(root, T.solidAlpha)
         power:SetFrameLevel(lvl + 1)
         power:SetSize(T.barW, T.powerH)
         power:SetPoint("TOP" .. far, health, "BOTTOM" .. far, 0, -T.gap)
@@ -195,6 +222,10 @@ function ns.NewUnitPlate(def)
         level:SetDrawLayer("OVERLAY", 3)
         level:SetPoint("CENTER", pf, "BOTTOM", 0, -PB * T.pipDrop)
 
+        -- elite pip (2.18.0): the same size as the level pip, mirrored to just ABOVE the portrait's top edge
+        elite = W.MakeElitePip(icons)
+        W.PlaceElitePip(elite, PC, pf, "TOP", 0, PB * T.pipDrop)
+
         -- name under the bars (anchored to the power bar so it does not move when the power bar hides)
         nameText = W.MakeText(root, T.nameFont)
         nameText:SetPoint("TOP", power, "BOTTOM", 0, -T.nameGap)
@@ -214,6 +245,18 @@ function ns.NewUnitPlate(def)
         local corner = "BOTTOM" .. near
         rows.debuffs.holder:SetPoint(corner, health, "TOP" .. near, 0, T.auraLift)
         rows.buffs.holder:SetPoint(corner, nameText, corner, 0, -(T.buffGap + T.auraSize))
+
+        -- cast bar (optional): as wide as the bars; placed by PlaceCast each time a cast starts / the buffs change
+        if def.castbar then
+            castbar = ns.NewCastBar(root, CAST.plateH, CAST.plateFont, T.solidAlpha)
+            castbar:SetFrameLevel(lvl + 1)
+            castEntry = ns.RegisterCastBar({
+                unit = UNIT, bar = castbar, label = def.label,
+                enabled = function() return ns.Cfg(def.key)[def.castbar] and true or false end,
+                place = function() P.PlaceCast() end,
+            })
+            P.PlaceCast()
+        end
 
         -- unlock preview overlay (same look as the unit frames')
         overlay = CreateFrame("Frame", nil, root)
@@ -269,6 +312,7 @@ function ns.NewUnitPlate(def)
             nameText:SetTextColor(0.6, 0.6, 0.6)
             W.ShowBadge(pip, false)
             level:SetText("")
+            W.SetElitePip(elite, nil)
             return
         end
 
@@ -282,6 +326,7 @@ function ns.NewUnitPlate(def)
         level:Show()
         pcall(level.SetText, level, Logic.PlateLevel(UNIT))             -- a secret level goes straight into SetText
         level:SetTextColor(Logic.LevelColor(UNIT))
+        W.SetElitePip(elite, Logic.EliteKind(UNIT))
     end
 
     --------------------------------------------------------
@@ -317,6 +362,7 @@ function ns.NewUnitPlate(def)
             local set = {
                 timerPx = T.auraTimerFont, countPx = math.max(7, math.floor(T.auraSize * 0.4)),
                 timerOnButton = true, timerWhite = true, timerLimit = T.auraTimerLimit,
+                solid = true,        -- opaque black behind each icon, icon + button forced to full opacity
             }
             local ok, err = pcall(function()
                 native:AddAuraGroup(key, row.filter, {
@@ -359,6 +405,21 @@ function ns.NewUnitPlate(def)
             native._crReady = false
             FailAuras(key .. " aura update failed: " .. tostring(err))
         end
+    end
+
+    -- Cast bar position: under the buff row when the unit has buffs, else directly under the name. When the client
+    -- cannot tell (nil: API missing / secret / error) it goes under the buff row, so it never covers a buff.
+    -- Measured from the power bar, which the name hangs on (the power bar's anchor stays valid when it is hidden).
+    function P.PlaceCast()
+        if not castbar then return end
+        local buffs = (not state.auraFailed) and ns.CastUnitHasBuffs(UNIT) ~= false
+        local dy = T.nameGap + (T.nameFont + 2) + CAST.plateGap
+        if buffs then dy = dy + T.buffGap + T.auraSize end
+        castbar:ClearAllPoints()
+        castbar:SetPoint("TOPLEFT", power, "BOTTOMLEFT", 0, -dy)
+        castbar:SetPoint("TOPRIGHT", power, "BOTTOMRIGHT", 0, -dy)
+        castbar:SetHeight(CAST.plateH)
+        castEntry.where = buffs and "under the buff row" or "under the name (no buffs)"
     end
 
     function P.UpdateAuras()

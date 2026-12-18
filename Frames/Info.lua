@@ -6,6 +6,7 @@ local API, Logic = ns.API, ns.Logic
 local S = ns.Style
 local ART, PVP_COLORS, PVP_ICONS, PVP_TC = S.ART, S.PVP_COLORS, S.PVP_ICONS, S.PVP_TC
 local ShowBadge = ns.Widgets.ShowBadge
+local W = ns.Widgets
 
 function ns.UpdateColors(b)
     local g = ns.DB.general
@@ -35,9 +36,11 @@ function ns.UpdateInfo(b)
     if not API.Unit.Exists(unit) then
         b.name:SetText(""); b.level:SetText("")
         ShowBadge(b.levelBG, false)
+        if b.elite then W.SetElitePip(b.elite, nil) end
         return
     end
     ShowBadge(b.levelBG, true)
+    if b.elite then W.SetElitePip(b.elite, Logic.EliteKind(unit)) end
     b.name:SetText(API.Unit.Name(unit) or "")
     local lvl = API.Unit.Level(unit)
     if lvl and lvl > 0 then b.level:SetText(lvl) else b.level:SetText("??") end

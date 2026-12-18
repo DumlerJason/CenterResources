@@ -1,5 +1,7 @@
 local ADDON, ns = ...
 
+local TARGET_FOCUS = { "target", "focus" }   -- made once; never changed (so sharing it is safe)
+
 -- Timers. Started once from Main.lua (ADDON_LOADED).
 --   * pet happiness: changes slowly and event support varies, so it is re-checked every 2s
 --   * 0.1s ticker : things that have no (reliable) event - target / focus name and level colours,
@@ -19,7 +21,7 @@ function ns.StartTickers()
     C_Timer.NewTicker(0.1, function()
         -- Target name/level colours depend on combat and PvP flag state, which change without a
         -- dedicated event; refresh the target's name/level here too (cheap).
-        for _, key in ipairs({ "target", "focus" }) do
+        for _, key in ipairs(TARGET_FOCUS) do
             local fb = ns.blocks[key]
             if fb and fb.root:IsShown() then
                 ns.Safe(ns.UpdateInfo, fb)

@@ -221,6 +221,10 @@ local function BuildUnitTab(content, unit)
 
     g, s = num("barOverlap")
     P(NewSlider(p1, "Bar overlap under portrait (%)", 0, 20, 1, g, s, "%"), p1, 1, 5)
+    if unit == "target" then
+        g, s = bool("castbar")
+        P(NewCheck(p1, "Show cast bar (under the frame)", g, s), p1, 0, 5)
+    end
     if unit == "pet" then
         P(NewCycle(p1, "Pet happiness indicator",
             { { "auto", "Badge on portrait" }, { "off", "Off" } },
@@ -360,7 +364,7 @@ local function BuildNameplateTab(content)
     end
 
     -- one plate's controls: show, (hide default), X, Y, scale, reset
-    local function PlateControls(page, key, short, hasDefaultOption, note)
+    local function PlateControls(page, key, short, hasDefaultOption, note, hasFadeOption, hasCastOption)
         local function C() return ns.Cfg(key) end
         local row = 0
         Place(NewCheck(page, "Show " .. short, function() return C().enabled end,
@@ -369,6 +373,20 @@ local function BuildNameplateTab(content)
         if hasDefaultOption then
             Place(NewCheck(page, "Hide the default nameplate", function() return C().hideDefault end,
                 function(v) C().hideDefault = v; Apply() end), page, 0, row + 0.65)
+            row = row + 1
+        end
+        if hasCastOption then
+            Place(NewCheck(page, "Show cast bar (under the buffs, or the name when there are none)",
+                function() return C().castbar end,
+                function(v) C().castbar = v; Apply(); ns.UpdateCastBars("target") end), page, 0, row + 0.65)
+            row = row + 1
+        end
+        if hasFadeOption then
+            Place(NewCheck(page, "Fade like the default nameplates", function() return C().matchAlpha end,
+                function(v) C().matchAlpha = v; Apply() end), page, 0, row + 0.65)
+            row = row + 1
+            Place(NewCheck(page, "Fade by distance (100% near, 50% mid, 25% far)", function() return C().rangeFade end,
+                function(v) C().rangeFade = v; Apply() end), page, 0, row + 0.65)
             row = row + 1
         end
         Place(NewSlider(page, "Horizontal offset", -300, 300, 0.5,
@@ -389,13 +407,15 @@ local function BuildNameplateTab(content)
     PlateControls(pages[1], "targetplate", "the Target nameplate", true,
         "The Target nameplate replaces the look of your target's nameplate (portrait on the right). It is centred over the " ..
         "default plate; when your target has a target, the Target and Target of Target plates are centred together " ..
-        "(these offsets move the pair).")
+        "(these offsets move the pair).", false, true)
     PlateControls(pages[2], "totplate", "the Target of Target nameplate", false,
         "The Target of Target nameplate hangs on the Target plate's left edge; the offsets are measured from it " ..
         "(negative X = a gap).")
     PlateControls(pages[3], "otherplates", "minimal nameplates for all other units", true,
         "Every other nameplate gets a minimal plate: name, a small level pip and a thin health bar (no auras yet). " ..
-        "The offsets move each plate from the centre of its default plate.")
+        "The offsets move each plate from the centre of its default plate. \"Fade like the default nameplates\" copies " ..
+        "the default plate's transparency. \"Fade by distance\" overrides it: full opacity within about 10 yards, half within " ..
+        "about 28, faint beyond (when the game cannot report the distance, the default fade is used).", true)
 
     -- the nameplate list panel (a global option, not per layout)
     Place(NewCheck(pages[4], "Show nameplate list panel",

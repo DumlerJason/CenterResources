@@ -33,15 +33,18 @@ local function CallHappiness()
     return a, b, c
 end
 
+-- The read and every comparison, in one function made once (called through pcall).
+local function ReadHappinessChecked()
+    local a, b, c = CallHappiness()
+    if Plain(a) and a >= 1 and a <= 3 then
+        return a, Plain(b) and b or nil, Plain(c) and c or nil
+    end
+end
+
 -- Returns state (1-3), damage %, loyalty rate; or nil when unavailable.
 function P.Read()
     if not UnitExists("pet") then return nil end
-    local ok, h, dmg, loy = pcall(function()
-        local a, b, c = CallHappiness()
-        if Plain(a) and a >= 1 and a <= 3 then
-            return a, Plain(b) and b or nil, Plain(c) and c or nil
-        end
-    end)
+    local ok, h, dmg, loy = pcall(ReadHappinessChecked)
     if ok then return h, dmg, loy end
     return nil
 end

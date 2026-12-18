@@ -160,6 +160,15 @@ local function CreateBlock(unit)
     b.level:SetDrawLayer("OVERLAY", 3)
     b.name  = MakeText(icons, 12)
 
+    -- elite pip (Target frame only): at the outer end of the health bar. Its own frame, so it stays visible when
+    -- "Show status icons" is off. Placed in LayoutBlock, shown by ns.UpdateInfo.
+    if unit == "target" then
+        local ef = CreateFrame("Frame", nil, root)
+        ef:SetAllPoints(root)
+        ef:SetFrameLevel(lvl + 6)
+        b.elite = W.MakeElitePip(ef)
+    end
+
     -- secondary resource row (player only)
     b.pips = {}
     if unit == "player" then

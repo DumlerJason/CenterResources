@@ -9,6 +9,7 @@ local P = ns.NewUnitPlate({
     key         = "totplate",
     unit        = "targettarget",
     frameName   = "CenterResourcesTotPlate",
+    frameLevel  = ns.Style.PLATE.levelTot,      -- above the generic plates, below the Target plate
     label       = "Target of Target plate",
     mirrored    = false,
     selfPoint   = "RIGHT",

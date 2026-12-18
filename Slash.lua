@@ -77,9 +77,34 @@ SlashCmdList["CENTERRESOURCES"] = function(msg)
                 or (cmd == "targetplate" and ns.DescribeTargetPlate()) or ns.DescribeOtherPlates()
             for _, line in ipairs(lines) do ns.Print(line) end
         end
+    elseif cmd == "mem" then
+        -- memory now, then after a full garbage collection: if it drops back, the growth was garbage (normal);
+        -- if it stays high and keeps ratcheting up over several runs, something is being kept (a leak)
+        local before = ns.API.AddonMemoryKB()
+        if not before then ns.Print("memory: the client does not report addon memory") return end
+        collectgarbage("collect")
+        local after = ns.API.AddonMemoryKB() or before
+        ns.Print(string.format("memory: %.0f KB now, %.0f KB after a full collection (%.0f KB was garbage).",
+            before, after, before - after))
+        ns.Print("  (the collection covers the whole UI, so it can cause a brief hitch)")
+    elseif cmd == "elite" then
+        -- what the elite pips see: the target's classification and where each kind's artwork comes from
+        ns.Print("target classification: " .. tostring(ns.API.Unit.Classification("target"))
+            .. " -> pip: " .. tostring(ns.Logic.EliteKind("target")))
+        for _, kind in ipairs({ "gold", "silver" }) do
+            local E = ns.Style.ELITE[kind]
+            ns.Print("  " .. kind .. " artwork: " .. tostring(ns.Widgets.EliteSource(kind)) .. " (file " .. tostring(E.file)
+                .. ", atlas " .. tostring(E.atlas) .. " exists: " .. tostring(ns.API.AtlasExists(E.atlas)) .. ")")
+        end
+    elseif cmd == "castbar" or cmd == "castbars" then
+        for _, line in ipairs(ns.DescribeCastBars()) do ns.Print(line) end
+    elseif cmd == "rangetest" then
+        -- /cr rangetest [unit]   which range / visibility APIs give a usable answer on THIS client (unit defaults to target)
+        -- Run it on a hostile target out of combat and again in combat, and on a nameplate unit (e.g. nameplate1).
+        for _, line in ipairs(ns.API.Unit.RangeProbe(arg1 ~= "" and arg1 or "target")) do ns.Print(line) end
     elseif cmd == "errors" then
         ns.Print(ns.lastError and ("last error: " .. ns.lastError) or "no errors recorded")
     else
-        ns.Print("/cr = settings, /cr unlock, /cr lock, /cr reset, /cr layout, /cr pet, /cr auras, /cr predict, /cr plates, /cr otherplates, /cr targetplate, /cr totplate, /cr errors")
+        ns.Print("/cr = settings, /cr unlock, /cr lock, /cr reset, /cr layout, /cr pet, /cr auras, /cr predict, /cr plates, /cr rangetest, /cr otherplates, /cr targetplate, /cr totplate, /cr castbar, /cr elite, /cr mem, /cr errors")
     end
 end

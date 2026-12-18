@@ -26,23 +26,25 @@ function ns.UpdateHealth(b)
     ns.Safe(ns.UpdatePrediction, b)
 end
 
+-- Prediction helpers, made once (no new functions per update). The whole read + set runs inside one pcall.
+local function ClearPrediction(p)
+    pcall(p.heal.SetValue, p.heal, 0)
+    pcall(p.shield.SetValue, p.shield, 0)
+end
+
+local function ApplyPrediction(p, unit)
+    local inc, abs = API.Health.ReadPrediction(unit, p.calc)
+    local max = API.Health.Max(unit)
+    SetBarValue(p.heal, inc, max)
+    SetBarValue(p.shield, abs, max)
+end
+
 function ns.UpdatePrediction(b)
     local p = b and b.predict
     if not p then return end
     local unit = b.unit
-    local function Clear()
-        pcall(p.heal.SetValue, p.heal, 0)
-        pcall(p.shield.SetValue, p.shield, 0)
-    end
-    if not API.Unit.Exists(unit) then Clear() return end
-
-    local ok = pcall(function()
-        local inc, abs = API.Health.ReadPrediction(unit, p.calc)
-        local max = API.Health.Max(unit)
-        SetBarValue(p.heal, inc, max)
-        SetBarValue(p.shield, abs, max)
-    end)
-    if not ok then Clear() end
+    if not API.Unit.Exists(unit) then ClearPrediction(p) return end
+    if not pcall(ApplyPrediction, p, unit) then ClearPrediction(p) end
 end
 
 function ns.UpdatePower(b)

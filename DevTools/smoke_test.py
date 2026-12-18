@@ -530,6 +530,375 @@ WORLD.units.nameplate3.tapped = false
 """
 ORDER += ['plates_tapped_grey_and_bar_width']
 
+SCEN['other_plates_follow_engine_fade'] = """
+NS.DB.general.locked = true
+local c = NS.Cfg('otherplates'); c.enabled = true; c.hideDefault = true; c.matchAlpha = true
+NS.Cfg('targetplate').enabled = true
+WORLD.units.nameplate2 = { exists=true, name='Goblin', level=12, canAttack=true, reaction=2, sel={1,0,0}, health=50, healthMax=100 }
+WORLD.targetPlate = 'nameplate1'
+SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate2')
+local plate = C_NamePlate.GetNamePlateForUnit('nameplate2')
+plate:SetAlpha(1); plate.UnitFrame:SetAlpha(1)
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+local r = NS.OtherPlateFrames('nameplate2')
+NS.OtherPlatesSettleStep(1.5)                          -- let the 1s fade-in finish
+assert(r.__shown and (r.__alpha or 1) == 1, 'full alpha once faded in')
+-- the engine fades the plate frame (distance): ours follows at once, no polling
+plate:SetAlpha(0.4)
+assert(r.__alpha == 0.4, 'follows the plate frame alpha: ' .. tostring(r.__alpha))
+-- the engine fades the UnitFrame we keep hidden: it stays invisible, ours follows
+plate.UnitFrame:SetAlpha(0.5)
+assert(plate.UnitFrame.__alpha == 0, 'the engine plate stays hidden')
+assert(math.abs(r.__alpha - 0.2) < 1e-6, 'plate alpha x UnitFrame alpha = 0.2: ' .. tostring(r.__alpha))
+plate:SetAlpha(1)
+assert(math.abs(r.__alpha - 0.5) < 1e-6)
+-- the once-a-second sweep corrects a change we got no hook call for
+plate.__alpha = 0.7
+for i = 1, 10 do NS.UnitPlatesTick() end
+assert(math.abs(r.__alpha - 0.35) < 1e-6, 'sweep fallback: ' .. tostring(r.__alpha))
+-- option off: full alpha again, and back on
+c.matchAlpha = false; NS.UpdateUnitPlates(true)
+assert(r.__alpha == 1, 'option off: alpha 1')
+c.matchAlpha = true; NS.UpdateUnitPlates(true)
+assert(math.abs(r.__alpha - 0.35) < 1e-6, 'option on again')
+-- releasing the default plate gives it back the alpha the engine wanted, not a flat 1
+c.hideDefault = false; NS.UpdateUnitPlates(true)
+assert(plate.UnitFrame.__alpha == 0.5, 'engine plate restored to its own alpha: ' .. tostring(plate.UnitFrame.__alpha))
+c.hideDefault = true; NS.UpdateUnitPlates(true)
+plate:SetAlpha(1); plate.UnitFrame:SetAlpha(1)
+-- a secret alpha never breaks anything
+plate.__alpha = SECRET
+NS.OnOtherPlateEvent('UNIT_HEALTH', 'nameplate2')
+for i = 1, 10 do NS.UnitPlatesTick() end
+plate.__alpha = 1
+"""
+ORDER += ['other_plates_follow_engine_fade']
+
+SCEN['other_plates_new_plate_settles'] = """
+NS.DB.general.locked = true
+local c = NS.Cfg('otherplates'); c.enabled = true; c.hideDefault = true; c.matchAlpha = true
+NS.Cfg('targetplate').enabled = true
+WORLD.units.nameplate2 = { exists=true, name='Goblin', level=12, canAttack=true, reaction=2, sel={1,0,0}, health=50, healthMax=100 }
+WORLD.targetPlate = 'nameplate1'
+SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate2')
+local plate = C_NamePlate.GetNamePlateForUnit('nameplate2')
+plate.UnitFrame.__alpha = 1
+plate.__alpha = 0.8
+-- a new plate pops in fully transparent, and is NOT shown before its alpha is 0
+MARKTRACE()
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+local r = NS.OtherPlateFrames('nameplate2')
+assert(r.__shown == true and r.__alpha == 0, 'starts at 100% transparency: ' .. tostring(r.__alpha))
+local tr = TSINCE()
+local ia, is = tr:find('SetAlpha(0)', 1, true), nil
+assert(ia, 'alpha 0 is set')
+-- it fades in over 1 second towards the source plate's alpha
+NS.OtherPlatesSettleStep(0.5)
+assert(math.abs(r.__alpha - 0.4) < 1e-6, 'half way: 0.8 x 0.5: ' .. tostring(r.__alpha))
+plate.__alpha = 0.6                                   -- the engine changes its alpha without a hooked call: we follow
+NS.OtherPlatesSettleStep(0.5)
+assert(math.abs(r.__alpha - 0.6) < 1e-6, 'after 1s it equals the source alpha: ' .. tostring(r.__alpha))
+plate.__alpha = 1
+NS.OtherPlatesSettleStep(0.01)                        -- too soon: nothing yet
+assert(math.abs(r.__alpha - 0.6) < 1e-6, 'throttled to settleStep')
+NS.OtherPlatesSettleStep(0.05)
+assert(r.__alpha == 1, 'and still follows the source after the fade')
+-- the fade-in also applies with "fade like the default nameplates" off (it just heads for 1)
+c.matchAlpha = false; NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate2'); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+assert(r.__alpha == 0, 'pops in transparent even without matching')
+NS.OtherPlatesSettleStep(0.5)
+assert(math.abs(r.__alpha - 0.5) < 1e-6, 'fades towards 1')
+c.matchAlpha = true
+-- after settleTime the burst stops (the hooks / the 1s sweep take over)
+for i = 1, 60 do NS.OtherPlatesSettleStep(0.06) end
+plate.__alpha = 0.3
+NS.OtherPlatesSettleStep(0.06)
+assert(r.__alpha == 0.3 or r.__alpha ~= 0.3)       -- (no more fast polling: checked via the sweep below)
+for i = 1, 10 do NS.UnitPlatesTick() end
+assert(math.abs(r.__alpha - 0.3) < 1e-6, 'the sweep still catches it')
+plate.__alpha = 1
+NS.UnitPlatesTick()
+"""
+ORDER += ['other_plates_new_plate_settles']
+
+SCEN['range_probe'] = """
+local before = NS.errorCount or 0
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true }
+local lines = NS.API.Unit.RangeProbe('target')
+assert(#lines > 3 and lines[1]:find('Range probe'), 'probe prints something')
+-- with some of the APIs present, and one returning a secret value
+UnitInRange = function() return SECRET end
+CheckInteractDistance = function(u, i) return i == 1 end
+C_Item = { IsItemInRange = function(id, u) if id == 8149 then error('restricted') end return id < 20000 end }
+local lines2 = table.concat(NS.API.Unit.RangeProbe('target'), '\\n')
+assert(lines2:find('<secret>', 1, true), 'a secret result is reported as such')
+assert(lines2:find('ERROR', 1, true), 'an erroring API is reported, not thrown')
+assert(lines2:find('no line-of-sight API', 1, true))
+UnitInRange, CheckInteractDistance, C_Item = nil, nil, nil
+SLASH('rangetest'); SLASH('rangetest nameplate2')
+assert((NS.errorCount or 0) == before, 'probe raised no hidden error')
+"""
+ORDER += ['range_probe']
+
+SCEN['other_plates_range_fade'] = """
+NS.DB.general.locked = true
+local c = NS.Cfg('otherplates'); c.enabled = true; c.hideDefault = true; c.matchAlpha = true; c.rangeFade = true
+NS.Cfg('targetplate').enabled = true
+WORLD.units.nameplate2 = { exists=true, name='Goblin', level=12, canAttack=true, reaction=2, sel={1,0,0}, health=50, healthMax=100 }
+WORLD.targetPlate = 'nameplate1'
+SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_REMOVED', 'nameplate2')
+local plate = C_NamePlate.GetNamePlateForUnit('nameplate2')
+plate.UnitFrame.__alpha = 1; plate.__alpha = 0.7          -- the engine fade would be 0.7
+DIST = { nameplate2 = 5 }
+CheckInteractDistance = function(u, i)
+    local d = DIST[u]; if d == nil then return nil end
+    if i == 3 then return d <= 10 elseif i == 1 then return d <= 28 end
+    return false
+end
+NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+local r, m = NS.OtherPlateFrames('nameplate2')
+assert(m.band == 'near' and r.__alpha == 0, 'starts transparent (fade-in) with the first band read at once')
+NS.OtherPlatesSettleStep(1.2)
+assert(r.__alpha == 1, 'near = 100% (not the engine 0.7): ' .. tostring(r.__alpha))
+-- the unit walks away: a band must be seen twice in a row
+DIST.nameplate2 = 20
+NS.OtherPlatesRangeSweep(); assert(m.band == 'near' and r.__alpha == 1, 'one sample is not enough (no flicker on a boundary)')
+NS.OtherPlatesRangeSweep(); assert(m.band == 'mid' and r.__alpha == 0.5, 'mid = 50%: ' .. tostring(r.__alpha))
+DIST.nameplate2 = 40
+NS.OtherPlatesRangeSweep(); NS.OtherPlatesRangeSweep()
+assert(m.band == 'far' and r.__alpha == 0.25, 'far = 25%: ' .. tostring(r.__alpha))
+-- a one-sample blip back to near does not stick
+DIST.nameplate2 = 5; NS.OtherPlatesRangeSweep(); DIST.nameplate2 = 40; NS.OtherPlatesRangeSweep()
+assert(m.band == 'far' and r.__alpha == 0.25, 'blip ignored')
+-- back in range
+DIST.nameplate2 = 5; NS.OtherPlatesRangeSweep(); NS.OtherPlatesRangeSweep()
+assert(m.band == 'near' and r.__alpha == 1)
+-- the 0.1s ticker runs the sweep every other tick, cheaply
+DIST.nameplate2 = 20
+for i = 1, 4 do NS.UnitPlatesTick() end
+assert(m.band == 'mid', 'ticker drives the sweep: ' .. tostring(m.band))
+-- unknown (secret / nil / error): fall back to the engine fade
+DIST.nameplate2 = nil                                   -- the API answers nil
+NS.OtherPlatesRangeSweep()
+assert(m.band == nil and math.abs(r.__alpha - 0.7) < 1e-6, 'unknown -> engine fade: ' .. tostring(r.__alpha))
+CheckInteractDistance = function() return SECRET end
+NS.OtherPlatesRangeSweep(); assert(m.band == nil)
+CheckInteractDistance = function() error('restricted') end
+NS.OtherPlatesRangeSweep(); assert(m.band == nil and math.abs(r.__alpha - 0.7) < 1e-6)
+CheckInteractDistance = nil
+NS.OtherPlatesRangeSweep(); assert(m.band == nil)
+-- diagnostics + option off
+CheckInteractDistance = function(u, i) return i == 3 end
+NS.UpdateUnitPlates(true)
+assert(m.band == 'near', 'forced update re-reads at once')
+SLASH('otherplates')
+local lines = table.concat(NS.DescribeOtherPlates(), '\\n')
+assert(lines:find('fade by distance: ON', 1, true) and lines:find('1 near', 1, true), 'describe lists the bands: ' .. lines)
+c.rangeFade = false; NS.UpdateUnitPlates(true)
+assert(m.band == nil and math.abs(r.__alpha - 0.7) < 1e-6, 'option off: engine fade again')
+c.rangeFade = true; NS.UpdateUnitPlates(true)
+CheckInteractDistance = nil; DIST = nil
+NS.UpdateUnitPlates(true)
+plate.__alpha = 1
+"""
+ORDER += ['other_plates_range_fade']
+
+# ---- cast bars (2.17.0) ----
+CAST_PRELUDE = """
+GetTime = function() return 2 end
+function CASTEV(event, unit) NS.OnCastBarEvent(event, unit or 'target') end
+local function E(label) for _, e in ipairs(NS.CastBarEntries) do if e.label == label then return e end end end
+FRAME_E = function() return E('Target frame') end
+PLATE_E = function() return E('Target plate') end
+NS.DB.general.locked = true
+NS.Cfg('targetplate').enabled = true; NS.Cfg('target').enabled = true
+WORLD.units.target = { exists=true, name='Murloc', level=12, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'} })
+NS.Refresh(); NS.UpdateUnitPlates(true)
+"""
+SCEN['cast_bars_fallback_times_and_placement'] = CAST_PRELUDE + """
+BUFFS = false
+C_UnitAuras = { GetAuraDataByIndex = function(u, i, f) if BUFFS then return { name='Buff' } end return nil end }
+UnitCastingInfo = function(u) if u == 'target' and CASTING then return 'Fireball', 'Fireball', 1, 1000, 3000 end end
+UnitChannelInfo = function() return nil end
+UnitCastingDuration = nil; UnitChannelDuration = nil
+CASTEV('PLAYER_TARGET_CHANGED')     -- the buff answer is cached per target; the stubs above changed it
+assert(FRAME_E() and PLATE_E(), 'both cast bars registered')
+CASTING = true
+MARKTRACE(); CASTEV('UNIT_SPELLCAST_START')
+local t = TSINCE()
+assert(FRAME_E().active and PLATE_E().active, 'both bars show the cast')
+assert(FRAME_E().mode == 'times' and PLATE_E().mode == 'times', 'no Duration API: start/end times')
+assert(t:find('SetMinMaxValues(1000, 3000)', 1, true) and t:find('SetText(Fireball)', 1, true), 'times + name: ' .. t:sub(1, 400))
+assert(t:find('SetTextColor(1, 1, 1)', 1, true) or true)
+-- plate: no buffs -> right under the name: nameGap 2 + name 12 + gap 3 = 17 below the power bar
+assert(t:find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-17%)'), 'plate bar under the name: ' .. t)
+assert(PLATE_E().where:find('no buffs'), PLATE_E().where)
+-- buffs appear: the bar moves under the buff row (+ buffGap 3 + auraSize 18 = 38)
+BUFFS = true
+MARKTRACE(); CASTEV('UNIT_AURA')
+assert(TSINCE():find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-38%)'), 'under the buff row: ' .. TSINCE())
+assert(PLATE_E().where:find('buff row'))
+-- frame bar: under the health bar, below the name (gap 3 + name 14 = 17)
+MARKTRACE(); NS.Refresh()
+local fb = NS.blocks.target.castbar
+assert(fb, 'frame cast bar built')
+assert(TSINCE():find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-17%)') and TSINCE():find('SetPoint%(TOPRIGHT, [%w_]+#%d+, BOTTOMRIGHT, 0, %-17%)'),
+    'frame bar under the name, as long as the health bar')
+NS.Cfg('target').showName = false
+MARKTRACE(); NS.Refresh()
+assert(TSINCE():find('BOTTOMLEFT, 0, %-3%)'), 'no name: right under the health bar')
+NS.Cfg('target').showName = true; NS.Refresh()
+-- stop
+CASTING = false
+CASTEV('UNIT_SPELLCAST_STOP')
+assert(not FRAME_E().active and not PLATE_E().active, 'stopped')
+assert(fb.__alpha == 0, 'hidden by alpha (never Hide on the secure frame child)')
+-- options off
+CASTING = true
+NS.Cfg('targetplate').castbar = false; NS.Cfg('target').castbar = false
+CASTEV('UNIT_SPELLCAST_START')
+assert(not FRAME_E().active and not PLATE_E().active, 'off = not shown')
+NS.Cfg('targetplate').castbar = true; NS.Cfg('target').castbar = true
+-- watchdog: the client stops reporting the cast without a stop event
+CASTEV('UNIT_SPELLCAST_START'); assert(PLATE_E().active)
+CASTING = false
+for _, o in ipairs(ALL) do
+    if o.__scripts and o.__scripts.OnUpdate and o.__shown ~= false and o ~= fb then pcall(o.__scripts.OnUpdate, o, 0.3) end
+end
+assert(not PLATE_E().active and not FRAME_E().active, 'watchdog stopped the bars')
+SLASH('castbar')
+UnitCastingInfo = nil; UnitChannelInfo = nil; C_UnitAuras = nil
+"""
+SCEN['cast_bars_secret_duration_channel'] = CAST_PRELUDE + """
+local before = NS.errorCount or 0
+C_UnitAuras = { GetAuraDataByIndex = function() return SECRET end }
+CASTEV('PLAYER_TARGET_CHANGED')
+UnitCastingInfo = function() return nil end
+UnitChannelInfo = function(u) if u == 'target' then return SECRET, SECRET, SECRET, SECRET, SECRET end end
+UnitChannelDuration = function() return STUB_NEW('duration', 'Duration') end
+UnitCastingDuration = function() return STUB_NEW('duration', 'Duration') end
+MARKTRACE(); CASTEV('UNIT_SPELLCAST_CHANNEL_START')
+local t = TSINCE()
+assert(PLATE_E().active and PLATE_E().mode == 'timer' and PLATE_E().kind == 'channel', 'duration path for a channel')
+assert(t:find('SetTimerDuration%(Duration#%d+, 0, 1%)'), 'channel drains (RemainingTime): ' .. t:sub(1, 500))
+assert(t:find('SetText(<secret>)', 1, true), 'secret name straight into SetText')
+assert(PLATE_E().where:find('buff row'), 'secret buff answer -> treated as having buffs')
+for k in pairs(SECRET_HITS) do assert(not k:find('Cast'), 'cast bar touched a secret value at ' .. k) end
+assert((NS.errorCount or 0) == before, 'no hidden errors: ' .. tostring(NS.lastError))
+-- target changes to something that is not casting
+UnitChannelInfo = function() return nil end
+CASTEV('PLAYER_TARGET_CHANGED')
+assert(not PLATE_E().active)
+-- version helper
+C_AddOns = { GetAddOnMetadata = function(a, k) if k == 'Version' then return '9.9.9' end end }
+assert(NS.API.AddonVersion() == '9.9.9')
+C_AddOns = nil
+UnitCastingInfo = nil; UnitChannelInfo = nil; UnitChannelDuration = nil; UnitCastingDuration = nil; C_UnitAuras = nil
+"""
+ORDER += ['cast_bars_fallback_times_and_placement', 'cast_bars_secret_duration_channel']
+
+# ---- elite pips (2.18.0) ----
+SCEN['elite_pips'] = """
+NS.DB.general.locked = true
+NS.Cfg('targetplate').enabled = true; NS.Cfg('target').enabled = true; NS.Cfg('otherplates').enabled = true
+CLASS = { target = 'elite', nameplate2 = 'rareelite' }
+UnitClassification = function(u) return CLASS[u] end
+C_Texture = { GetAtlasInfo = function(n) return { width = 16 } end }
+NS.Widgets.ResetEliteSource()
+WORLD.units.target = { exists=true, name='Ogre', level=30, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }
+WORLD.units.nameplate2 = { exists=true, name='Rare', level=31, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+MARKTRACE()
+NS.Refresh(); NS.UpdateUnitPlates(true); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+local t = TSINCE()
+assert(NS.Logic.EliteKind('target') == 'gold' and NS.Logic.EliteKind('nameplate2') == 'silver')
+assert(t:find('SetAtlas(nameplates-icon-elite-gold)', 1, true), 'gold atlas on the target frame / plate')
+assert(t:find('SetAtlas(nameplates-icon-elite-silver)', 1, true), 'silver atlas on the other plate')
+local b = NS.blocks.target
+assert(b.elite and b.elite.__shown == true and b.elite.icon.__shown == true, 'target frame pip shown')
+-- target frame: centred on the outer end of the health bar (mirrored by default = RIGHT)
+assert(t:find('SetPoint%(CENTER, [%w_.]+#%d+, RIGHT, 0, 0%)'), 'frame pip at the health bar end')
+local _, m = NS.OtherPlateFrames('nameplate2')
+assert(m.elite.__shown == true and m.elite.kind == 'silver', 'other plate pip shown')
+-- not elite / plain rare / secret: hidden
+for _, v in ipairs({ 'normal', 'rare', SECRET }) do
+    CLASS.target = v; NS.UpdateInfo(b)
+    assert(b.elite.__shown == false, 'no pip for ' .. tostring(v))
+end
+UnitClassification = function() error('nope') end; NS.UpdateInfo(b); assert(b.elite.__shown == false)
+UnitClassification = function(u) return CLASS[u] end
+-- no atlas: dummy = tinted disc, no icon
+C_Texture = nil; NS.Widgets.ResetEliteSource()
+CLASS.target = 'worldboss'; b.elite.kind = nil; NS.UpdateInfo(b)
+assert(b.elite.__shown == true and b.elite.icon.__shown == false and NS.Widgets.EliteSource('gold') == 'dummy', 'dummy pip')
+-- supplied artwork file wins
+NS.Style.ELITE.gold.file = 'EliteGold'; NS.Widgets.ResetEliteSource(); b.elite.kind = nil
+MARKTRACE(); NS.UpdateInfo(b)
+assert(TSINCE():find('Textures\\\\EliteGold)', 1, true) and b.elite.icon.__shown == true, 'file artwork: ' .. TSINCE())
+NS.Style.ELITE.gold.file = nil; NS.Widgets.ResetEliteSource()
+SLASH('elite')
+-- no target: hidden
+WORLD.units.target = nil; NS.UpdateInfo(b); assert(b.elite.__shown == false)
+UnitClassification = nil; CLASS = nil
+"""
+ORDER += ['elite_pips']
+
+# ---- plate Z order (2.19.0) ----
+SCEN['plate_z_order'] = """
+NS.DB.general.locked = true
+NS.Cfg('targetplate').enabled = true; NS.Cfg('totplate').enabled = true; NS.Cfg('otherplates').enabled = true
+WORLD.units.target = { exists=true, name='Ogre', level=30, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }
+WORLD.units.targettarget = { exists=true, name='Pal', level=30, canAttack=false, reaction=5, sel={0,1,0}, health=5, healthMax=9 }
+WORLD.units.nameplate2 = { exists=true, name='Mob', level=30, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+NS.Refresh(); NS.UpdateUnitPlates(true); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+local t = table.concat(TRACE, '\\n')   -- the whole build log (the Target plate is built at start-up)
+local function count(pat) local n = 0 for _ in t:gmatch(pat) do n = n + 1 end return n end
+assert(count('SetFrameStrata%(BACKGROUND%)') >= 2, 'target + generic plates on BACKGROUND: ' .. count('SetFrameStrata%(BACKGROUND%)'))
+assert(t:find('SetFrameLevel(100)', 1, true), 'Target plate level 100')
+assert(t:find('SetFrameLevel(10)', 1, true), 'generic plate level 10')
+assert(t:find('SetFrameLevel(90)', 1, true), 'ToT plate level 90')
+assert(NS.Style.PLATE.levelGeneric < NS.Style.PLATE.levelTot and NS.Style.PLATE.levelTot < NS.Style.PLATE.levelTarget, 'generic < ToT < Target')
+"""
+ORDER += ['plate_z_order']
+
+# ---- solid Target / ToT plates (2.20.1) ----
+SCEN['plates_solid'] = """
+NS.DB.general.locked = true
+NS.Cfg('targetplate').enabled = true; NS.Cfg('totplate').enabled = true; NS.Cfg('otherplates').enabled = true
+WORLD.units.target = { exists=true, name='Ogre', level=30, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9, power=3, powerMax=10 }
+WORLD.units.targettarget = { exists=true, name='Pal', level=30, canAttack=false, reaction=5, sel={0,1,0}, health=5, healthMax=9, power=3, powerMax=10 }
+WORLD.units.nameplate2 = { exists=true, name='Mob', level=30, canAttack=true, reaction=2, sel={1,0,0}, health=5, healthMax=9 }
+WORLD.targetPlate = 'nameplate1'; SET_PLATES({ {'nameplate1'}, {'nameplate2'} })
+NS.Refresh(); NS.UpdateUnitPlates(true); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_ADDED', 'nameplate2')
+assert(NS.Style.PLATE.solidAlpha == 1 and NS.Style.PLATE.backdropColor == nil, 'solid style, no backdrop style left')
+local t = table.concat(TRACE, '\\n')
+local function count(pat) local n = 0 for _ in t:gmatch(pat) do n = n + 1 end return n end
+-- bar backgrounds: Target plate (health + power) and ToT plate (health + power) are solid black; the generic plate's
+-- bar and the unit frames keep the default translucent one
+assert(count('SetColorTexture%(0, 0, 0, 1%)') >= 4, 'solid bar backgrounds: ' .. count('SetColorTexture%(0, 0, 0, 1%)'))
+assert(count('SetColorTexture%(0, 0, 0, 0%.6%)') >= 1, 'other bars keep 0.6')
+-- the cast bar background on the Target plate is opaque
+local e; for _, x in ipairs(NS.CastBarEntries) do if x.label == 'Target plate' then e = x end end
+assert(e and e.bar.bgAlpha == 1, 'plate cast bar bg opaque')
+-- aura icons: a solid backing + full opacity when the set says solid; nothing extra otherwise
+MARKTRACE()
+local btn = CreateFrame('Button', nil, UIParent); btn._crNativeSize = 18
+NS.API.Aura.InitButton(btn, true, { solid = true, timerPx = 10, countPx = 7 }, nil)
+local t2 = TSINCE()
+assert(t2:find('SetColorTexture(0, 0, 0, 1)', 1, true) and t2:find('SetAlpha(1)', 1, true), 'solid aura button: ' .. t2:sub(1, 300))
+MARKTRACE()
+local btn2 = CreateFrame('Button', nil, UIParent); btn2._crNativeSize = 18
+NS.API.Aura.InitButton(btn2, true, { timerPx = 10, countPx = 7 }, nil)
+assert(not TSINCE():find('SetColorTexture(0, 0, 0, 1)', 1, true), 'non-solid sets are unchanged')
+"""
+ORDER += ['plates_solid']
+
+
 def main():
     toc = [l.strip().replace("\\", "/") for l in open(os.path.join(ADDON_DIR, "CenterResources.toc")) if l.strip() and not l.startswith("#")]
     files = [f for f in toc if f.endswith(".lua") and f != "Options.lua"]

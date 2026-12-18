@@ -86,6 +86,16 @@ local BADGE_BG = { 0, 0, 0, 1 }     -- fully opaque so nothing shows through a b
 -- Layout: [portrait + small level pip under it] [health bar], power bar under the health bar, name under the
 -- bars, debuff row above the health bar, buff row under the name (both rows start at the left, grow right).
 local PLATE = {
+    -- Z ORDER (2.19.0). All plates sit on the BACKGROUND strata: below the map, action bars, chat (LOW), tooltips and
+    -- every other UI frame. Inside that strata an explicit frame level decides who is on top, so it no longer depends
+    -- on which plate happened to be built last: generic plates < Target of Target plate < Target plate.
+    strata        = "BACKGROUND",
+    levelGeneric  = 10,     -- the minimal plates (Frames/OtherPlates.lua)
+    levelTot      = 90,     -- the Target of Target plate
+    levelTarget   = 100,    -- the Target plate: always above the generic ones (its children use root level + 1..8)
+    -- SOLID (2.20.1): the Target and Target of Target plates are fully opaque: no translucent black behind the bars,
+    -- the cast bar or the aura icons, so the generic plates behind never show through. 1 = solid.
+    solidAlpha    = 1,
     portraitSize = 33, -- portrait diameter (2.12.0: 22; +50% in 2.12.1)
     portraitGap  = 2,  -- space between the portrait and the bars
     pipSize  = 12.8,  -- outer diameter of the small level pip under the portrait (2.12.0: 16; -20% in 2.12.1)
@@ -113,10 +123,49 @@ local MINI = {
     nameH  = 12,     -- height of the name row (the text itself starts textTop below its top)
     textTop = 2,     -- distance from the top of the name row to the top of the letters: the level pip's top is level with this
     barH   = 4,      -- the narrow health bar; its BOTTOM edge is level with the bottom of the level pip
+    fadeIn     = 1,    -- seconds: a plate that appears starts fully transparent and fades in to the engine plate's alpha
+    settleTime = 2,    -- seconds a NEW plate's source alpha is re-read at settleStep intervals (the engine ramps a new
+    settleStep = 0.02, --   plate's alpha without telling us); afterwards the SetAlpha hooks and the 1s sweep take over
+    -- opacity by distance (CheckInteractDistance steps; see API.Unit.RangeBand): within the near step = full, within the
+    -- mid step = half, beyond = faint. Steps on this client: 3 = ~10 yd (duel), 1 = ~28 yd (inspect).
+    rangeNear  = 3,
+    rangeMid   = 1,
+    bandAlpha  = { near = 1, mid = 0.5, far = 0.25 },
     pipGap = 3,      -- space between the name and the pip (the health bar ends where the name ends, i.e. before the pip)
 }
 
+-- Elite pips (2.18.0): a badge like the level pip (black disc + border) with the elite artwork inside.
+-- Where the artwork comes from, in order:
+--   file  = a texture in this addon's Textures folder (name without extension, e.g. "EliteGold"); nil = not supplied yet
+--   atlas = a Blizzard atlas, used when the client has it (checked with C_Texture.GetAtlasInfo)
+--   dummy = no artwork at all: the badge's disc is tinted this colour instead (a plain gold / silver dot)
+-- iconScale = the artwork's size as a fraction of the badge's visible disc.
+local ELITE = {
+    gold   = { file = nil, atlas = "nameplates-icon-elite-gold",   dummy = { 1.00, 0.82, 0.00 } },
+    silver = { file = nil, atlas = "nameplates-icon-elite-silver", dummy = { 0.78, 0.80, 0.85 } },
+    iconScale  = 1.15,
+    frameBadge = 0.6,   -- Target FRAME: badge size as a fraction of the frame's badge canvas (the level badge uses 0.6)
+    miniGap    = 2,     -- other plates: space between the level pip and the elite pip to its right
+}
+
+-- Cast bars (Frames/CastBar.lua) under the Target frame and the Target nameplate. Spell name is always white.
+local CAST = {
+    castColor    = { 1, 0.7, 0 },       -- normal cast: gold
+    channelColor = { 0.3, 0.8, 0.3 },   -- channel: green (drains instead of filling)
+    -- Target FRAME: under the health bar, below the name (when the name is shown), as long as the health bar
+    frameH     = 12,
+    frameFont  = 11,
+    frameGap   = 3,     -- space above the cast bar
+    frameNameH = 14,    -- room taken by the name under the health bar (name font 12 + a little)
+    -- Target NAMEPLATE: as wide as the plate's bars, under the buff row (or under the name when there are no buffs)
+    plateH    = 10,
+    plateFont = 9,
+    plateGap  = 3,      -- space above the cast bar
+}
+
 S.PLATE      = PLATE
+S.CAST       = CAST
+S.ELITE      = ELITE
 S.MINI       = MINI
 S.TOTPLATE   = PLATE      -- old name
 S.PVP_COLORS = PVP_COLORS

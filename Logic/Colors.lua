@@ -31,16 +31,24 @@ end
 
 -- Is this unit a pet / minion controlled by a player of the SAME faction as the player (own pet included)?
 -- All comparisons happen inside the pcall, so a secret value just makes this return false.
+-- (The checks live in a function made once and are called through pcall(fn, unit): no new function per call.)
+local function FriendlyPlayerPetCheck(unit)
+    if not U.Exists(unit) or U.IsPlayer(unit) then return false end
+    if U.IsUnit(unit, "pet") then return true end
+    if not U.PlayerControlled(unit) then return false end
+    local mine, theirs = U.FactionGroup("player"), U.FactionGroup(unit)
+    if mine and theirs then return mine == theirs end
+    return U.IsFriend("player", unit) and true or false
+end
+
 local function IsFriendlyPlayerPet(unit)
-    local ok, res = pcall(function()
-        if not U.Exists(unit) or U.IsPlayer(unit) then return false end
-        if U.IsUnit(unit, "pet") then return true end
-        if not U.PlayerControlled(unit) then return false end
-        local mine, theirs = U.FactionGroup("player"), U.FactionGroup(unit)
-        if mine and theirs then return mine == theirs end
-        return U.IsFriend("player", unit) and true or false
-    end)
+    local ok, res = pcall(FriendlyPlayerPetCheck, unit)
     return ok and res == true
+end
+
+-- Same faction as the player? The comparison stays INSIDE the pcall (a secret faction cannot be compared).
+local function SameFactionCheck(unit)
+    return U.FactionGroup(unit) == U.FactionGroup("player")
 end
 
 -- Health bar colour (r, g, b).
@@ -60,7 +68,7 @@ function Logic.HealthColor(unit)
         local r, gg, bb
         -- Same-faction players use the same green as the player's own bar.
         if U.Exists(unit) and U.IsPlayer(unit) then
-            local ok, same = pcall(function() return U.FactionGroup(unit) == U.FactionGroup("player") end)
+            local ok, same = pcall(SameFactionCheck, unit)
             if ok and same == true then r, gg, bb = 0.2, 0.8, 0.2 end
         end
         -- Pets of same-faction players are green as well.
@@ -112,13 +120,17 @@ local function DifficultyColor(unit)
     return DIFF_COLORS.grey
 end
 
+local SEL_COLOR = { 1, 1, 1 }   -- scratch colour for PickLevelColor (never kept by anyone: only its numbers are used)
 local function PickLevelColor(unit)
     if U.CanAttack("player", unit) then return DifficultyColor(unit) end
     if U.IsPlayer(unit) or U.IsFriend("player", unit) then return WHITE end
     -- unattackable, non-friendly NPC: use the selection colour
     if U.HasSelectionColor() then
         local r, g, b = U.SelectionColor(unit)
-        if Plain(r) and Plain(g) and Plain(b) then return { r, g, b } end
+        if Plain(r) and Plain(g) and Plain(b) then
+            SEL_COLOR[1], SEL_COLOR[2], SEL_COLOR[3] = r, g, b     -- reused: SafeColor reads it straight away
+            return SEL_COLOR
+        end
     end
     return WHITE
 end

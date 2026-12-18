@@ -29,6 +29,7 @@ handlers.UNIT_DISPLAYPOWER  = handlers.UNIT_POWER_UPDATE
 handlers.UNIT_PORTRAIT_UPDATE = ForUnit(ns.UpdatePortrait)
 handlers.UNIT_MODEL_CHANGED = ForUnit(ns.UpdatePortrait)
 handlers.UNIT_LEVEL         = ForUnit(ns.UpdateInfo)
+handlers.UNIT_CLASSIFICATION_CHANGED = ForUnit(ns.UpdateInfo)   -- elite pip
 handlers.UNIT_NAME_UPDATE   = ForUnit(ns.UpdateInfo)
 handlers.UNIT_FACTION       = ForUnit(function(b) ns.UpdateIcons(b); ns.UpdateColors(b) end)
 handlers.UNIT_FLAGS         = ForUnit(ns.UpdateIcons)
@@ -94,10 +95,12 @@ function handlers.ADDON_LOADED(name)
 
     ns.StartTickers()
 
+    ns.Print("version " .. (ns.API.AddonVersion() or "unknown") .. " loaded.")
+
     for _, e in ipairs({ "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER",
         "UNIT_DISPLAYPOWER", "UNIT_PORTRAIT_UPDATE", "UNIT_MODEL_CHANGED", "UNIT_LEVEL",
         "UNIT_NAME_UPDATE", "UNIT_FACTION", "UNIT_FLAGS", "UNIT_AURA",
-        "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED" }) do
+        "UNIT_HEAL_PREDICTION", "UNIT_ABSORB_AMOUNT_CHANGED", "UNIT_CLASSIFICATION_CHANGED" }) do
         RegU(e, "player", "target", "pet", "focus")
     end
     RegU("UNIT_PET", "player")

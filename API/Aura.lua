@@ -113,6 +113,16 @@ function A.InitButton(button, harmful, set, block)
     tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     button.Icon = tex
     button.icon = tex
+
+    -- solid (the Target / ToT plates): an opaque black backing behind the icon and full opacity on both, so
+    -- nothing behind the plate can show through an icon
+    if set and set.solid then
+        local back = button:CreateTexture(nil, "BACKGROUND")
+        back:SetAllPoints()
+        back:SetColorTexture(0, 0, 0, 1)
+        button:SetAlpha(1)
+        tex:SetAlpha(1)
+    end
     button:SetIcon(tex)
 
     local cd = CreateFrame("Cooldown", nil, button, "CooldownFrameTemplate")
@@ -223,4 +233,15 @@ function ns.DescribeAuraState()
         end
     end
     return lines
+end
+
+-- Does the unit have at least one aura matching filter ("HELPFUL" / "HARMFUL")?
+-- true / false when the client answers plainly; nil when it cannot tell (API missing, error, secret answer).
+-- Used to place the Target plate's cast bar under the buff row only when there are buffs.
+function A.HasAny(unit, filter)
+    local get = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    if not get then return nil end
+    local ok, data = pcall(get, unit, 1, filter)
+    if not ok or (issecretvalue and issecretvalue(data)) then return nil end
+    return data ~= nil
 end

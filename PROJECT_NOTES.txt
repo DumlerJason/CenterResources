@@ -6,7 +6,124 @@ Purpose of this file: if you start a NEW chat with Claude, upload the zip and sa
 needed to continue should be here: what the addon is, how it is built, what the user
 wants, what has been verified in game, and what is still open.
 
-Current version: 2.14.2  (see CenterResources.toc)
+Current version: 2.20.1  (see CenterResources.toc)
+2.20.1 = SOLID TARGET / TOT PLATES (replaces the 2.20.0 dark backdrop, which the user withdrew: the backdrop panel, its
+         setting targetplate.backdrop, its checkbox, def.backdrop, P.Backdrop and its test are all REMOVED; a leftover
+         `backdrop` value in an old saved profile is harmless). Instead the existing translucent blacks on the Target and
+         ToT plates are fully opaque (Style.PLATE.solidAlpha = 1): the health and power bar backgrounds
+         (W.MakeBar(parent, bgAlpha) - other callers keep 0.6), the Target plate's cast bar background (NewCastBar's
+         bgAlpha), and the aura icons: sets with solid = true (UnitPlate.lua) get an opaque black backing texture behind
+         each icon and SetAlpha(1) on the icon and the button (API.Aura.InitButton). The portrait already had an opaque black
+         disc behind its translucent one (UnitPlate.lua `solid`), so it was left alone. The generic plates, unit frames and
+         the Target frame's cast bar are unchanged. UNVERIFIED in game: the aura icons themselves are plain opaque
+         textures, so the backing only matters if an icon is partly transparent; if they still look translucent the cause
+         is something else (engine-applied alpha on the native aura buttons) - ask the user what exactly looks see-through.
+2.19.0 = PLATE Z ORDER. Before: every plate was on strata LOW (the chat window's strata) with an automatic frame level, so
+         whichever plate was built last drew on top - the Target plate could end up UNDER generic plates. Now all plate
+         roots (Target, ToT, generic) are on Style.PLATE.strata = "BACKGROUND" (below the map, action bars, chat and
+         tooltips) with explicit root levels: generic 10 (levelGeneric) < ToT 90 (levelTot) < Target 100 (levelTarget),
+         set BEFORE the children are created (children follow the root's level; their offsets are +1..+8). Defs pass
+         def.frameLevel (TargetPlate.lua / TotPlate.lua); OtherPlates.lua uses levelGeneric. UNVERIFIED in game: that the
+         BACKGROUND strata stays under every other addon's frames you care about, and that engine nameplates do not
+         draw over it.
+2.18.1 = LESS GARBAGE (user saw the addon's memory climbing; it was not a leak: memory is flat after a full collection,
+         hooks are guarded, nothing creates frames during play; the climb was throwaway objects per tick, unchanged since
+         2.16). Measured with a line-level allocation profiler on the ticker pass: addon code 705 -> 9 bytes per 0.1s pass.
+         RULE FOR HOT PATHS (tickers, OnUpdate, frequent events): no pcall(function() ... end) - put the code in a function
+         made once and call pcall(fn, args); keep EVERY risky step (secret compares) INSIDE that function. No inline
+         tables (ipairs({ ... }) -> a constant; scratch tables -> one reused table, wipe() each pass, never handed out).
+         Changed: Logic/Colors.lua (FriendlyPlayerPetCheck, SameFactionCheck, reused SEL_COLOR in PickLevelColor),
+         Frames/Bars.lua (ClearPrediction / ApplyPrediction), Frames/Widgets.lua (SetBarTextNow, BAR_TEX built once),
+         API/Power.lua (PowerMaxPositive), API/Pet.lua (ReadHappinessChecked), Tickers.lua (TARGET_FOCUS),
+         Frames/OtherPlates.lua (Sweep reuses `live`), Frames/CastBar.lua (watchdog reuses `checked`; the target's
+         "has buffs" answer is cached by ns.CastUnitHasBuffs until UNIT_AURA / PLAYER_TARGET_CHANGED, because each
+         C_UnitAuras query returns a new table). Unavoidable engine-made tables remain (C_NamePlate.GetNamePlates, aura
+         data, cast Duration objects). Setup-only closures (aura container setup, diagnostics) were left as they were.
+         /cr mem = memory now and after a full garbage collection (API.AddonMemoryKB).
+         The stray root UnitFrame.lua is NOT in the .toc (never loaded) and was not touched.
+2.18.0 = ELITE PIPS. Logic.EliteKind(unit) (Logic/Elite.lua): "gold" = elite / worldboss, "silver" = rareelite, nil for
+         everything else (plain "rare" gets NO pip) and for an unreadable / secret classification
+         (API.Unit.Classification = pcall UnitClassification, secret -> nil). The pip is a badge exactly like the level
+         pip (black disc + border) with the artwork on top: W.MakeElitePip / W.PlaceElitePip / W.SetElitePip (Widgets.lua).
+         Artwork source per kind (Style.ELITE[kind]), decided once: file (addon Textures folder, nil = not supplied yet)
+         -> Blizzard atlas "nameplates-icon-elite-gold" / "-silver" if API.AtlasExists (C_Texture.GetAtlasInfo) ->
+         DUMMY = the disc tinted gold / silver with no artwork. When the user supplies art: put EliteGold.tga /
+         EliteSilver.tga in Textures and set Style.ELITE.gold.file = "EliteGold" (silver likewise); check iconScale.
+         Placement:
+           * Target FRAME: centred on the OUTER end of the health bar (away from the portrait; mirror on = right end),
+             size C * ELITE.frameBadge (0.6, the level badge's size). Own frame at icon level, so it stays when
+             "Show status icons" is off. Built in Block.lua (target only), placed in LayoutBlock, set in ns.UpdateInfo;
+             UNIT_CLASSIFICATION_CHANGED now also calls UpdateInfo.
+           * Target plate AND ToT plate (both UnitPlate.lua): the size of the level pip, just ABOVE the portrait (the level
+             pip's position mirrored to the top edge). Set in P.UpdateInfo.
+           * Other (minimal) plates: the size of the level pip, just to the RIGHT of the level pip (outside the 110px
+             width, Style.ELITE.miniGap), same height. Set in UpdateLook.
+         /cr elite = the target's classification, its pip, and which artwork source each kind uses.
+2.17.0 = CAST BARS for the TARGET (roadmap A3 "cast bar", target only) + a start-up line "CenterResources: version X loaded."
+         (Main.lua, ADDON_LOADED; version read from the .toc by API.AddonVersion = C_AddOns.GetAddOnMetadata).
+         New API/Cast.lua (API.Cast.Info -> kind "cast"|"channel"|nil, name, startMS, endMS; API.Cast.Duration;
+         API.Cast.Available) and Frames/CastBar.lua (ns.NewCastBar widget, ns.RegisterCastBar, ns.UpdateCastBars(unit),
+         ns.OnCastBarEvent, ns.LayoutFrameCastBar(b), ns.DescribeCastBars). Two bars, both showing "target":
+           * Target FRAME: child of the secure root, anchored under the health bar (TOPLEFT/TOPRIGHT = the health bar's
+             bottom corners, so exactly as long as it), below the name when showName is on (Style.CAST.frameGap +
+             frameNameH), else just under the bar. Built and anchored in ns.LayoutBlock (out of combat).
+           * Target NAMEPLATE: built by Frames/UnitPlate.lua when def.castbar is set (TargetPlate.lua sets it), as wide
+             as the plate's bars. P.PlaceCast puts it UNDER THE BUFF ROW when the target has buffs and directly UNDER
+             THE NAME when it has none; re-placed on every cast start and on UNIT_AURA for the target while showing.
+             "Has buffs" = API.Aura.HasAny(unit, "HELPFUL") (C_UnitAuras.GetAuraDataByIndex(unit, 1, filter) ~= nil);
+             an unknown answer (missing API / secret / error) counts as "has buffs" so the bar never covers a buff.
+         Look (Style.CAST): gold = cast (fills), green = channel (drains), spell name WHITE, centred, no icon, no timer,
+         no interruptible shading (that flag is secret). Data path, in order: (1) Duration object -> StatusBar:
+         SetTimerDuration(dur, Immediate, ElapsedTime | RemainingTime for channels); (2) fallback: secret start/end
+         times straight into SetMinMaxValues + OnUpdate SetValue(GetTime()*1000) (channel drains by swapping fill and
+         background colours); (3) static full bar with the name. Nothing compares or calculates with cast values.
+         Visibility is by ALPHA only (the frame bar is a child of a secure frame). Event driven (UNIT_SPELLCAST_* for
+         "target", PLAYER_TARGET_CHANGED, UNIT_AURA for placement) on its own event frame; a 0.2s watchdog runs ONLY
+         while a bar shows and hides it if the client stops reporting the cast (missed stop event).
+         Settings: cfg target.castbar (Options > Target > Frame > "Show cast bar") and targetplate.castbar (Options >
+         Nameplate Settings > Target), both per layout, default on. /cr castbar = diagnostics (APIs present, what the
+         target is casting, secret or not, which mode each bar uses, where the plate bar is placed).
+         UNVERIFIED: that UnitCastingDuration / SetTimerDuration work for addons on Forever (/cr castbar shows "mode timer"
+         if so, "times" for the fallback); that C_UnitAuras.GetAuraDataByIndex gives a plain answer for an enemy target in
+         combat (if it returns nil while buffs show, the plate bar would sit on the buffs - check /cr castbar mid-fight);
+         that a wrapped (2-line) buff row grows upward as the notes assume (the bar is placed for ONE row). Not done:
+         unlock preview of the bars, cast bars for ToT / focus / other plates, player cast bar.
+2.16.0 = MINIMAL PLATES: OPACITY BY DISTANCE (roadmap A4, range half only). /cr rangetest results from the user's client: UnitIsVisible
+         and UnitCanAttack work; UnitInRange is SECRET; item-range / spell-range / action-range gave nothing usable; but
+         CheckInteractDistance 1-4 return plain booleans (all true at melee range on a hostile target). So: API.Unit.RangeBand
+         (unit, nearStep, midStep) -> "near" / "mid" / "far" / nil from CheckInteractDistance steps 3 (~10yd) and 1 (~28yd)
+         (Style.MINI.rangeNear / rangeMid; bandAlpha = near 1.0, mid 0.5, far 0.25). New cfg otherplates.rangeFade (default on;
+         checkbox "Fade by distance"): it REPLACES the engine-fade matching of 2.15.0 while the band is known; an unknown band
+         (nil / secret / error) falls back to the engine fade. Sampled every 0.2s (OtherPlatesTick, every 2nd 0.1s tick) only for
+         showing plates; a band must be seen TWICE in a row before the plate changes (no flicker on a boundary); a new plate
+         reads its band at once; the 1s fade-in still multiplies. /cr otherplates shows how many plates are in each band.
+         There is NO line-of-sight substitute: the three levels come from two RANGE bands (melee-centric: a ranged class may
+         want full opacity out to 28yd - make rangeNear = 1 / change bandAlpha, or add an option). Target / ToT plates not covered.
+         UNVERIFIED: that CheckInteractDistance stays non-secret IN COMBAT and works for nameplate tokens (if not, the bands
+         show as "unknown" in /cr otherplates and the engine fade is used).
+2.15.3 = no visual change. New diagnostic /cr rangetest [unit] (API.Unit.RangeProbe): prints what the range / visibility APIs
+         return for a unit on THIS client (UnitInRange, UnitIsVisible, CheckInteractDistance, IsItemInRange at 5/8/10/20/30/40
+         yd, C_Spell.IsSpellInRange, C_ActionBar.IsActionInRange), marking secret and erroring results. See roadmap A4.
+2.15.2 = minimal plates FADE IN: every plate that becomes visible starts at alpha 0 (set BEFORE Show) and rises to the source
+         plate's CURRENT alpha over Style.MINI.fadeIn = 1s (alpha = source alpha x age/fadeIn; age counted by the same
+         throttled OnUpdate as the 2.15.1 settle polling, now every 0.02s for smoothness, 2s total, self-disabling). This
+         hides the engine's own start-up alpha ramp. Applies even with "Fade like the default nameplates" OFF (then it
+         fades to 1). A plate that is hidden and shown again (behind the camera, target plate toggled...) fades in again.
+2.15.1 = FIX: a NEW minimal plate stayed faint for up to a second. The engine raises a new plate's alpha right after
+         NAME_PLATE_UNIT_ADDED, apparently without Lua SetAlpha calls our hooks see (an animation / C++ ramp), so only the
+         1s sweep caught up. Now each plate that becomes visible is re-read every Style.MINI.settleStep (0.05s) for
+         Style.MINI.settleTime (2s) via a throttled OnUpdate that turns itself off when nothing is settling (so no steady
+         per-plate cost). If it still lags, raise settleTime or lower settleStep; if it is fine we could shorten both.
+2.15.0 = MINIMAL PLATES FOLLOW THE ENGINE'S FADE (distance / behind objects / selected...). New cfg otherplates.matchAlpha
+         (default true; Options > Nameplate Settings > Other plates > "Fade like the default nameplates"). Our plate's alpha =
+         the engine plate frame's alpha x the alpha the engine wanted for the (hidden) UnitFrame. Event-driven, no polling:
+         hooksecurefunc on the plate's SetAlpha, and the UnitFrame hold hook in UnitPlate.lua now RECORDS the alpha the
+         engine tries to set before forcing it back to 0 (ns.EngineDesiredAlpha, ns.SetEngineAlphaListener); the
+         once-a-second sweep is the fallback. Releasing a held engine plate now restores THAT alpha, not a flat 1.
+         Not applied to the Target / ToT plates (the target's plate is normally fully opaque) - say if you want it there too.
+         Unverified on Forever: whether the engine fades the plate FRAME or the UnitFrame (both are handled) and whether it
+         does it through Lua SetAlpha calls at all (if not, only the 1s sweep updates the fade - it would look steppy).
+         DevTools/stub.lua: hooksecurefunc now really hooks method calls on stub frames.
 2.14.2 = minimal plate alignment: the level pip's TOP is level with the top of the letters (Style.MINI.textTop = 2px below the
          name row's top; tune it if the letters sit higher/lower on your font) and the health bar's BOTTOM edge is level with
          the pip's bottom edge (bar y = plate height - barH; plate height = textTop + pipSize = 14.8). Bar still ends before the pip.
@@ -173,6 +290,8 @@ API/Aura.lua          API.Aura.CreateContainer, InitButton (native aura button s
                       aura fonts; ns.DescribeAuraState.
 API/EditMode.lua      API.EditMode.LayoutName.
 API/NamePlate.lua     API.NamePlate.ForUnit, All, IsForbidden, UnitToken (all raw C_NamePlate calls).
+API/Cast.lua          API.Cast.Info, Duration, Available (UnitCastingInfo / UnitChannelInfo / the 12.0 Duration functions).
+                      (API.Aura.HasAny and API.AddonVersion were added to Aura.lua / Util.lua in 2.17.0.)
 Logic/Colors.lua      Logic.RingColor, HealthColor, LevelColor (+ the level-difficulty DIFF table, friendly-pet rule),
                       Logic.SELECTION_UNITS = which units use selection colour / difficulty rules.
 Logic/Status.lua      Logic.ReadStatus(unit, out): exists, pvp, inCombat, resting, leader, marker (one snapshot).
@@ -181,6 +300,9 @@ Logic/NamePanel.lua   Logic.ClassifyPlate(token) -> column 1/2/3, Logic.CollectP
                       Logic.PlateLevel(token) (number, "??" or the secret value itself).
 Frames/Widgets.lua    ns.Widgets.{SetBarValue, SetBarText, MakeText, MakeBar, BarPath, MakeBadgeBG, ShowBadge, SavePosition},
                       ns.AnchorTooltip, ns.GetUnitFrame.
+Logic/Elite.lua       Logic.EliteKind (2.18.0).
+Frames/CastBar.lua    cast bars (2.17.0): ns.NewCastBar, RegisterCastBar, UpdateCastBars, OnCastBarEvent, LayoutFrameCastBar,
+                      DescribeCastBars; own event frame + watchdog. The plate's bar is built in UnitPlate.lua (def.castbar).
 Frames/Block.lua      CreateBlock (every texture, bar, badge, secure button), ns.InitBlocks.
 Frames/Layout.lua     ns.LayoutBlock, ns.ApplyLock, ns.LayoutPips, LayoutPredict.
 Frames/Bars.lua       ns.UpdateHealth, UpdatePrediction, UpdatePower, UpdateSecondary.
@@ -460,6 +582,9 @@ Combat handling
 /cr pet             diagnostics: what C_PetInfo.GetPetHappiness() returns, texture usable?
 /cr totplate        diagnostics for the Target of Target nameplate (why is it not showing?)
 /cr totplate on|off|reset   enable / disable it / default offset+scale (current Edit Mode layout)
+/cr mem             addon memory now / after a full garbage collection
+/cr elite           target classification + elite pip artwork source
+/cr castbar         diagnostics for the target cast bars (frame + nameplate)
 /cr errors          print the last error caught by ns.Safe (errors are hidden, not spammed)
 /cr reset           reset ALL settings (also available in the General tab)
 
@@ -594,8 +719,19 @@ NEXT (agreed with the user, in this order; NOT started - do not do them until as
      allow (e.g. "HARMFUL|PLAYER") and whether there is a CVar / API to read the system option. Also note: some auras
      (stuns etc.) show no timer on the plate; for the PLAYER they appear in the big warning frame - how pets / other
      units behave is unknown.
+  A4. PLATE TRANSPARENCY BY "CAN HIT" + "HAS LINE OF SIGHT" (user idea: 25% / 50% / 100% by how many of the two are true;
+     a per-plate ticker is acceptable). RESEARCH (web, 2026): there is NO line-of-sight API for addons - the old workaround
+     (reading the "target not in line of sight" cast error / combat log) was REMOVED in Midnight 12.0 and stays gone in
+     12.1 / Forever (Decursive dropped that feature). The engine's own "behind objects" fade is camera-based and is only
+     visible to us as part of the plate alpha, mixed with distance. "CAN HIT" = a RANGE question and is class dependent
+     (melee vs ranged): candidates are item-range checks (IsItemInRange at fixed yards), IsSpellInRange / C_ActionBar.
+     IsActionInRange (need a spell / action the player has) and CheckInteractDistance; in Midnight some of these may return
+     SECRET values in combat, which cannot be used for logic. NEXT STEP when resumed: have the user run /cr rangetest on a
+     hostile target and on a nameplate unit, in and out of combat, to see which APIs give a usable answer; then agree on a
+     substitute for line of sight (e.g. 3 levels from two range bands: melee / ranged / beyond).
   A3. OTHER PLATES (2.14.0 follow-ups, parked): auras on the minimal plates (user said "not yet"); maybe a threat colour or
-     a cast bar; the same aura filtering question as A2.
+     a cast bar (the TARGET's cast bars were done in 2.17.0; Frames/CastBar.lua can be reused); the same aura filtering
+     question as A2.
   B. REGULAR (custom unit) FRAMES - new options for the bar orientation: health and mana bars VERTICAL, both on the
      same side of the portrait, "etc." (the user will give the rest of the list when we start). Per frame and per Edit
      Mode layout like every other frame option. Touches Frames/Layout.lua (bar geometry, shield / heal prediction

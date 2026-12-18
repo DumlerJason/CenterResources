@@ -14,6 +14,7 @@ local P = ns.NewUnitPlate({
     key         = "targetplate",
     unit        = "target",
     frameName   = "CenterResourcesTargetPlate",
+    frameLevel  = ns.Style.PLATE.levelTarget,   -- always above the generic plates
     label       = "Target plate",
     mirrored    = true,
     selfPoint   = "CENTER",
@@ -30,6 +31,7 @@ local P = ns.NewUnitPlate({
     end,
     hidesEngine = true,
     dirtyEvents = { PLAYER_TARGET_CHANGED = true },
+    castbar     = "castbar",        -- the target's cast bar, under the buff row (or the name when no buffs)
 })
 ns.TargetPlate = P
 
