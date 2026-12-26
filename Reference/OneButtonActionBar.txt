@@ -1,0 +1,48 @@
+# Task: Build a Sequential Custom Action Bar Addon for WoW: Forever (v1.60.1)
+
+## Project Goal & Fair-Play Constraints
+Write a clean, modular World of Warcraft addon in Lua for **WoW: Forever (version 1.60.1)** that provides a simpler alternative to complex sequence addons like GSE.
+- **Core concept:** The addon lets the player create one or more custom action bars (separate from Blizzard's default action bars). The player copies spells from their spellbook or macros from their macro editor onto the slots of a custom bar. Each press of the custom bar's trigger executes the current slot's action and advances a pointer to the next populated slot, wrapping back to slot 1 after the last populated slot. The next slot that will execute is visually highlighted on the custom bar.
+- **Fair play & API compliance:**
+  - Every cast/macro execution and step advancement must be strictly driven by real player hardware events (keybind or mouse click)—never timers, loops, or automated combat decision-making.
+  - Do not attempt to read restricted ("secret") combat values to dynamically skip or reorder spells mid-fight. Keep execution as a deterministic step-through sequence.
+  - Respect combat lockdown (`InCombatLockdown()`): never modify secure frame attributes, create/edit macros, or perform restricted UI mutations while in combat; queue structural/attribute updates until `PLAYER_REGEN_ENABLED`.
+
+## Architecture Overview
+Split the addon into two clear layers so visual state and drag-and-drop never taint secure combat execution:
+
+1. **Non-Secure UI & Saved Data Layer**
+   - Declare a per-character saved variable in the `.toc` file (e.g., `SavedVariablesPerCharacter: MySeqBarsDB`).
+   - Store a `bars` registry keyed by bar ID (e.g., `"bar1"`, `"bar2"`), containing:
+     - `name`: Display name.
+     - `position`: Anchor point, relative point, `x`, and `y` offsets.
+     - `visible`: Boolean visibility state.
+     - `macroName`: Name of the generated launcher macro.
+     - `slots`: Ordered array (`1..N`) of entries, where each entry has `type` (`"spell"` or `"macro"`), `id` (numeric `spellID` or macro name/index), and cached `icon` texture FileDataID.
+   - Build a movable **Bar Container Frame** (`Frame` parented to `UIParent`) containing **Visual Slot Frames** (`Button` or `Frame` per slot) with:
+     - An icon `Texture` (`SetTexture`).
+     - A next-up highlight visual (`Texture` with additive blend or overlay glow) shown only on the slot corresponding to the current step index.
+     - Drag-and-drop handlers (`OnReceiveDrag`, `OnMouseUp`, `OnDragStart`) to drop spells/macros from the cursor, reorder/remove slots out of combat, and persist changes.
+
+2. **Draggable "Bar Launcher" for Standard Action Bars**
+   - Because standard action bars only accept native cursor types (`spell`, `item`, `macro`, `mount`, etc.), represent each custom bar with a dedicated per-character macro whose body invokes the custom bar's hidden secure driver button (e.g., `/click MySeqBarDriver1`).
+   - Provide a draggable launcher control in the addon UI that calls `PickupMacro(...)` so the player can drag it onto any standard action bar slot just like a normal macro.
+
+3. **Hidden Secure Driver Button (`SecureActionButtonTemplate` + `SecureHandlerClickTemplate`)**
+   - Create one hidden driver button per custom bar using `CreateFrame("Button", ..., UIParent, "SecureActionButtonTemplate,SecureHandlerClickTemplate")`.
+   - Out of combat, populate numbered attributes on the driver (such as `step1-type`, `step1-spell` or `step1-macro`, etc., plus `stepCount` and `currentStep`).
+   - Use `SecureHandlerWrapScript` on `"OnClick"` and `SecureHandlerSetFrameRef` so each hardware click executes the current step's spell or macro safely in combat, advances `currentStep` (wrapping back to `1` past `stepCount`), and updates the visual highlight on the matching slot frame.
+
+## Key WoW APIs & Events to Use
+- **Cursor & Spell/Macro Info:** `GetCursorInfo()`, `ClearCursor()`, `GetSpellBookItemInfo` / `C_Spell.GetSpellInfo`, `GetSpellTexture` / `C_Spell.GetSpellTexture`, `GetMacroInfo`.
+- **Launcher Macros:** `GetMacroIndexByName`, `CreateMacro`, `EditMacro`, `PickupMacro`.
+- **Combat Lockdown & Lifecycle Events:** `InCombatLockdown()`, `PLAYER_LOGIN`, `PLAYER_REGEN_ENABLED`, `UPDATE_MACROS`, `SPELLS_CHANGED`.
+- **Secure Execution:** `CreateFrame` with `"SecureActionButtonTemplate,SecureHandlerClickTemplate"`, `SetAttribute`, `SecureHandlerWrapScript`, `SecureHandlerSetFrameRef`.
+- **Suppressing Onscreen Warnings & Audio Prompts:**
+  - Onscreen errors: `UIErrorsFrame:UnregisterEvent("UI_ERROR_MESSAGE")` / `RegisterEvent("UI_ERROR_MESSAGE")` or filtering/hooking `UIErrorsFrame:AddMessage` selectively around custom bar clicks.
+  - Audio prompts: `C_CVar.SetCVar("Sound_EnableErrorSpeech", ...)` and `MuteSoundFile` / `UnmuteSoundFile` (re-applied on login as needed).
+
+## Deliverables Requested from You
+1. A clean file layout (`.toc` and `.lua` files).
+2. Complete, well-commented Lua code implementing saved variables, custom bar creation/dragging, spell/macro slot drops, launcher macro creation/pickup, secure step cycling with visual highlighting, and selective error/audio suppression.
+3. Brief notes on testing and edge cases (empty bars, deleted/renamed macros, spell rank/ID lookups, and combat lockdown queueing).

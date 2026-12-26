@@ -8,41 +8,24 @@ local PVP_COLORS = {
     Horde    = { 0.85, 0.15, 0.15 },
     Alliance = { 0.20, 0.45, 0.95 },
     FFA      = { 1.00, 0.60, 0.10 },
-    default  = { 0.80, 0.80, 0.80 },
+    default  = { 0.10, 0.10, 0.10 },
 }
 
--- Portrait artwork. All four files are 256x256 with a transparent margin around the shape
--- (room for a future glow). Insets are in texels of the 256 canvas.
+-- Portrait look settings (the portrait artwork itself is described by PORTRAIT below).
 local ART = {
-    size        = 256,
-    ringInset   = 16,   -- portrait_ring.tga: transparent margin on each side
-    borderInset = 12,   -- portrait_border.tga: transparent margin on each side
-    -- Which inset should land exactly on the portrait diameter D (portraitSize)? Using the
-    -- border's means the outer edge of the frame sits on D, which is where the status badges
-    -- are placed. All files share one canvas size, so they stay aligned with each other.
-    fitInset    = 12,
-    ring   = "portrait_ring",
-    border = "portrait_border",
-    mask   = "portrait_mask",
-    portraitScale = 0.92,                       -- portrait + mask + backdrop size vs. the canvas (smaller = more of the frame shows)
     portraitZoom  = 1.10,   -- 1.0 = whole portrait image, 1.2 = zoomed in 20% (crops the edges)
     portraitShift = 0.05,   -- + moves the image DOWN inside the frame, - moves it up (fraction of the image height)
-    borderColor   = { 1.00, 0.82, 0.00, 1 },    -- Blizzard-style gold
-    showBorder   = false,                -- portrait_border.tga hidden; set true to bring it back
-    backingColor = { 0, 0, 0, 0.6 },     -- black backing circle, same opacity as the bar backdrops
-    backingPad   = 4,                    -- extra pixels of black around the portrait edge    
+    --borderColor   = { 1.00, 0.82, 0.00, 1 },    -- Blizzard-style gold (the pips' and the bars' border tint)
+    borderColor   = { 0.0, 0.0, 0.0, 1 },     -- Black
 }
 
--- Combat glow (player frame only): see the rules above ns.UpdateGlow; every transition takes GLOW.fade.
---   ring_glow.tga is 16px larger than portrait_ring.tga on each axis (272 vs 256 canvas).
---   bar_glow.tga (272x32) is drawn as an 8px-edge 9-slice around each bar: the corners stay 8x8 real
---   pixels, the edges stretch along the bar, and the transparent centre is skipped.
+-- Glow (player frame only; the artwork is in the Portrait* and BarBackground*Glow* files). Two independent levels:
+--   Glow1 = IN COMBAT (red).   Glow2 = THREAT (status 1..3, coloured by GetThreatStatusColor).
+-- Each fades in and out on its own, every transition taking `fade` seconds. See Logic.GlowState / ns.UpdateGlow.
 local GLOW = {
-    fade     = 0.15,                       -- seconds to fade in and out
-    color    = { 1.00, 0.00, 0.00 },
-    ringFile = "ring_glow",  ringSize = 272,           -- ring canvas size ART.size = 256
-    barFile  = "bar_glow",   barTexW = 272, barTexH = 32, barEdge = 8,   -- 272x32; visible glow band is 8px on every side, interior transparent
-    units    = { player = true },          -- player frame only
+    fade   = 0.15,
+    color  = { 1.00, 0.00, 0.00 },         -- Glow1 (combat); also the starting colour of Glow2
+    units  = { player = true },
 }
 
 -- Incoming heals and shields (absorbs), drawn as translucent overlays on the health bar.
@@ -56,7 +39,7 @@ local PREDICT = {
     shieldStyle = "end",
 }
 
--- Faction emblems drawn ON TOP of the coloured Pip.tga disc.
+-- Faction emblems drawn ON TOP of the coloured pip disc.
 local PVP_ICONS = {
     Horde    = "Interface\\TargetingFrame\\UI-PVP-Horde",
     Alliance = "Interface\\TargetingFrame\\UI-PVP-Alliance",
@@ -64,18 +47,7 @@ local PVP_ICONS = {
 }
 local PVP_TC = { 0, 0.609375, 0, 0.640625 }
 
--- Status badge ("pip") artwork. Both files are 64x64 with a transparent margin; insets in texels.
-local PIP = {
-    size        = 64,
-    bgInset     = 18,   -- pip_background.tga margin
-    borderInset = 12,   -- pip_border.tga margin
-    fitInset    = 12,   -- the border's outer edge defines the badge diameter
-    bg     = "pip_background",
-    border = "pip_border",
-    borderColor = ART.borderColor,
-}
--- how big the background disc is relative to the badge's outer (border) diameter
-PIP.discRatio = (PIP.size - 2 * PIP.bgInset) / (PIP.size - 2 * PIP.fitInset)
+-- Status badge ("pip") artwork: see PIP below (round pips) and LEVELPIP (the level pip).
 
 
 -- Background colour (r, g, b, a) of every badge except PvP (which is faction-coloured).
@@ -97,23 +69,24 @@ local PLATE = {
     -- the cast bar or the aura icons, so the generic plates behind never show through. 1 = solid.
     solidAlpha    = 1,
     portraitSize = 33, -- portrait diameter (2.12.0: 22; +50% in 2.12.1)
-    portraitGap  = 2,  -- space between the portrait and the bars
-    pipSize  = 12.8,  -- outer diameter of the small level pip under the portrait (2.12.0: 16; -20% in 2.12.1)
-    pipDrop  = 0.2,   -- the pip sits this fraction of its own diameter BELOW the portrait's bottom edge
+    pipSize  = 12.8,  -- height of the level pip (a 2:1 rectangle) docked under the portrait; the elite pip's outer diameter
     barW     = 110,   -- about a standard nameplate
     barH     = 12,
     powerH   = 5,
-    gap      = 2,     -- space between the health bar and the power bar
+    -- VERTICAL SPACING (2.21.6, condensed). Each bar reserves BAR.padY (5 px) above and below its fill for the border
+    -- artwork, much of it transparent. The values below may be NEGATIVE to overlap that reserved space.
+    -- Lower = tighter. The result on screen (before the plate's scale) is given in each comment.
+    gap      = -8,    -- health bar to power bar. Fill to fill = gap + 10, so -7 = 3 px
     levelFont = 8,
     nameFont  = 10,   -- the name sits under the bars
-    nameGap   = 2,
+    nameGap   = -3,   -- power bar to the name row. Power fill to name row = nameGap + 5, so -3 = 2 px
     auraSize = 18,    -- aura icon size (timer / stack text are 40% of it)
-    auraGap  = 2,
+    auraGap  = 1,     -- space between the OUTER edges of the health bar and the aura row above it
     auraTimerFont  = 10,   -- timer number drawn ON the icon (white, no "s")
     auraTimerLimit = 15,   -- ...and only when this many seconds or fewer remain
     auraMax  = 6,     -- icons per row (debuffs, buffs)
-    auraLift = 3,     -- space between the health bar and the debuff row above it
-    buffGap  = 3,     -- space between the name and the buff row under it
+    auraLift = -3,    -- debuff row above the health bar. Fill to icons = auraLift + 5, so -3 = 2 px
+    buffGap  = 0,     -- space between the name row and the buff row under it
 }
 
 -- Minimal plate for every OTHER unit (Frames/OtherPlates.lua): name (left) + small level pip (right), a thin health bar
@@ -155,14 +128,146 @@ local CAST = {
     -- Target FRAME: under the health bar, below the name (when the name is shown), as long as the health bar
     frameH     = 12,
     frameFont  = 11,
-    frameGap   = 3,     -- space above the cast bar
+    frameGap   = 3,     -- space between the health bar's border and the cast bar's border
     frameNameH = 14,    -- room taken by the name under the health bar (name font 12 + a little)
     -- Target NAMEPLATE: as wide as the plate's bars, under the buff row (or under the name when there are no buffs)
     plateH    = 10,
     plateFont = 9,
-    plateGap  = 3,      -- space above the cast bar
+    plateGap  = -3,     -- buff row / name row to the cast bar. To the cast FILL = plateGap + 5, so -3 = 2 px (2.21.6)
 }
 
+------------------------------------------------------------------------------
+-- 2.21.0 ARTWORK (folder Textures2). Constants only; the code that uses them is added step by step.
+-- The tables below describe the Textures2 artwork; ART and GLOW above hold the look settings that are not artwork.
+------------------------------------------------------------------------------
+
+-- Every file of the set (names without .tga). /cr textures shows them all.
+local FILES = {
+    portrait = { "PortraitRing", "PortraitMask", "PortraitBackground", "PortraitGlow1", "PortraitGlow2" },   -- 128x128
+    levelPip = { "LevelPipBorder", "LevelPipBackground" },                                                   -- 32x16
+    bar      = { "Bar", "BarBackground1", "BarBackground1Glow1", "BarBackground1Glow2",
+                 "BarBackground2", "BarBackground2Glow1", "BarBackground2Glow2", "BarBorder1", "BarBorder2" },  -- 256x32
+}
+
+-- PortraitAssembly.txt. All coordinates are in texels of the 128x128 canvas, origin top-left, y DOWN.
+-- Everything below is a margin measured from the canvas edge. The ring is 4 px wide.
+local PORTRAIT = {
+    canvas = 128,
+    ring = "PortraitRing", 
+    mask = "PortraitMask", 
+    background = "PortraitBackground",
+    glow1 = "PortraitGlow1", 
+    glow2 = "PortraitGlow2",
+    ringInset = 8,
+    ringWidth = 4,            -- the ring's OUTER edge is 8 px in: visible ring diameter = 128 - 16 = 112
+    backgroundInset = 10,
+    maskInset = 11,
+    glow1Inset = 4,
+    glow2Inset = 0,
+    ringDiameter = 112,                      -- canvas - 2 * ringInset: portraitSize means THIS diameter (2.21.0)
+    -- bars sit this far from the canvas edge (measured at full size, 128 px; scaled with the portrait, never below minGap)
+    gap = -8,
+    minGap = -8,
+    -- connection points (pips dock here by their OPPOSITE point)
+    points = {
+        W  = { 10, 64 },  NW = { 26, 26 },  N  = { 64, 10 },  NE = { 102, 26 },
+        E  = { 118, 64 }, SE = { 102, 102 }, S = { 64, 118 }, SW = { 26, 102 }, C = { 64, 64 },
+    },
+    backgroundColor = { 0, 0, 0, 1 },        -- the artwork is white: tinted black, fully opaque
+    opposite = { W = "E", E = "W", N = "S", S = "N", NW = "SE", SE = "NW", NE = "SW", SW = "NE", C = "C" },
+    -- East and West are taken by the bars; these are the slots the status pips use
+    slots = { pvp = "NE", combat = "NW", leader = "SW", resting = "SE", happiness = "SE", marker = "N", level = "S" },
+}
+
+-- LevelPip.txt: a 32x16 rectangle (border + solid background), level text in the 18x12 text area
+-- (inset 7 px left / right, 2 px top / bottom). Its height is the old round level pip's size; width = 2 x height.
+local LEVELPIP = {
+    border = "LevelPipBorder", background = "LevelPipBackground",
+    w = 32, h = 16, textW = 18, textH = 12, insetX = 7, insetY = 2,
+    borderColor = ART.borderColor,           -- gold, as before
+}
+
+-- BarAssembly.txt: every bar image is 256x32 and is drawn as a 9-slice. The fill (Bar) is the size of the MIDDLE CENTRE
+-- slice, so barLength / barHeight are the fill; border, background and glow extend 9 px left / right and 5 px top / bottom.
+local BAR = {
+    texW = 256,
+    texH = 32,
+    left = 9,
+    right = 9,
+    top = 5,
+    bottom = 5,
+    xs = { 0, 9, 247, 256 },                 -- column edges: left | centre | right
+    ys = { 0, 5, 27, 32 },                   -- row edges:    top  | middle | bottom
+    fill = "Bar",
+    -- Border1 = main bars (unit frames, target cast bars); Border2 = nameplate health / power bars (no end caps)
+    sets = {
+        [1] = { background = "BarBackground1", glow1 = "BarBackground1Glow1", glow2 = "BarBackground1Glow2", border = "BarBorder1" },
+        [2] = { background = "BarBackground2", glow1 = "BarBackground2Glow1", glow2 = "BarBackground2Glow2", border = "BarBorder2" },
+    },
+}
+BAR.padX, BAR.padY = BAR.left, BAR.top       -- outer frame = fill + 2 x pad (18 px wider, 10 px taller)
+-- Bar.tga has transparent space where the border / glow go: the fill uses only its middle-centre slice
+BAR.crop = { BAR.left / BAR.texW, 1 - BAR.right / BAR.texW, BAR.top / BAR.texH, 1 - BAR.bottom / BAR.texH }
+BAR.borderColor = ART.borderColor            -- the artwork is white: tinted gold like the pips' borders (one constant to change)
+BAR.backgroundColor = { 0.1, 0.1, 0.1, 1 }         -- the artwork is white: tinted black, fully opaque
+
+-- Round pips (PvP, combat, leader, pet happiness, elite): the portrait's own background + ring artwork, scaled down.
+-- 2.21.1: the background + ring are sized FROM THE ICON: ring outer diameter = icon size x ringOverIcon, so changing
+--   iconRatio (or an icon's own scale) enlarges the border and background with it.
+--   iconRatio    = an icon at scale 1, as a fraction of B (the frame's badge size). Raise it to enlarge the pip artwork.
+--   ringOverIcon = ring OUTER diameter / icon size. 1.0 = the ring's outer edge touches the icon's box; 1.1 = a slightly
+--                  larger background + border around the icon. THIS is the number to change for a bigger / smaller border.
+--   ringRatio    = the artwork's own geometry (ring outer diameter / canvas = 112 / 128). NOT a size setting: a LARGER
+--                  value makes the pip SMALLER (the canvas is the ring diameter divided by it). Leave it derived.
+local PIP = {
+    bg = PORTRAIT.background,
+    border = PORTRAIT.ring,
+    borderColor = ART.borderColor,
+    ringRatio = PORTRAIT.ringDiameter / PORTRAIT.canvas,
+    iconRatio = 1.0,
+    ringOverIcon = 1.0,
+    showBackground = false, -- show the background and border behind the pip.
+}
+
+-- Floating combat text beside the two big nameplates (Frames/CombatText.lua). Pixels are screen (UIParent) pixels: the
+-- numbers do NOT follow the plate's scale.
+local FCT = {
+    size      = 14,
+    critSize  = 20,
+    rise      = 36,      -- how far a number floats up
+    duration  = 1.1,     -- seconds on screen
+    fadeDelay = 0.35,    -- seconds at full opacity before fading
+    poolSize  = 24,      -- numbers that can be on screen at once (then the oldest is reused)
+    frameLevel = 120,    -- above the plates, still in the BACKGROUND strata
+    -- side of the plate the numbers appear on, and the offset from that side's middle (x positive = right, y = up).
+    -- The ToT plate uses its LEFT side: the Target plate is on its right.
+    anchor = {
+        target       = { side = "RIGHT", x = 6,  y = 0 },
+        targettarget = { side = "LEFT",  x = -6, y = 0 },
+    },
+    -- successive hits cycle through these: { distance further from the plate, up }
+    stagger = { { 0, 0 }, { 22, 10 }, { 6, -10 }, { 28, -2 } },
+    colors = {
+        damage = { 1.00, 0.90, 0.30 },     -- school unknown / secret
+        heal   = { 0.20, 1.00, 0.20 },
+        miss   = { 0.80, 0.80, 0.80 },
+    },
+    schools = {                            -- damage colour by schoolMask
+        [1]  = { 1.00, 1.00, 1.00 },       -- physical
+        [2]  = { 1.00, 0.90, 0.50 },       -- holy
+        [4]  = { 1.00, 0.50, 0.00 },       -- fire
+        [8]  = { 0.70, 1.00, 0.40 },       -- nature
+        [16] = { 0.50, 0.90, 1.00 },       -- frost
+        [32] = { 0.65, 0.50, 1.00 },       -- shadow
+        [64] = { 1.00, 0.50, 1.00 },       -- arcane
+    },
+}
+
+S.FCT        = FCT
+S.FILES      = FILES
+S.PORTRAIT   = PORTRAIT
+S.LEVELPIP   = LEVELPIP
+S.BAR        = BAR
 S.PLATE      = PLATE
 S.CAST       = CAST
 S.ELITE      = ELITE

@@ -1,0 +1,49 @@
+BarAssembly
+256x32 TGA Images
+Bar.tga
+BarBackground1.tga
+BarBackground1Glow1.tga
+BarBackground1Glow2.tga
+BarBackground2.tga
+BarBackground2Glow1.tga
+BarBackground2Glow2.tga
+BarBorder1.tga
+BarBorder2.tga
+All bar images should display using a 9-Slice setup using the following coordinates:
+Top Left: 0,0 to 9, 5
+Top Center: 9, 0 to 247, 5
+Top Right: 247, 0 to 256, 5
+Middle Left: 0, 5 to 9, 27
+Middle Center: 9, 5 to 247, 27
+Middle Right: 247, 5 to 256, 27
+Bottom Left: 0, 27 to 9, 32
+Bottom Center: 9, 27 to 247, 32
+Bottom Right: 247, 27 to 256, 32
+
+Bar
+Bar that can be scaled to display Health, Energy, Cast, etc.
+
+BarBackground1
+Solid background for bar when Border1 is used.
+
+BarBackground1Glow1
+Glow level 1 when Border1 is used.
+
+BarBackground1Glow2
+Glow level 2 when Border 1 is used.
+Solid/Translucent background for glow.
+
+BarBorder1
+Border with end caps for main bar display.
+
+BarBorder2
+Border with no end caps for secondary bar display.
+
+BarBackground2
+Solid background for bar when Border2 is used.
+
+BarBackground2Glow1
+Glow level 1 when Border2 is used.
+
+BarBackground2Glow2
+Glow level 2 when Border 2 is used.

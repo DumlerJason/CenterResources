@@ -1,0 +1,17 @@
+LevelPip
+32x16 TGA images
+LevelPipBorder.tga
+LevelPipBackground.tga
+Displays level text in the NumbersTextArea with a border and solid background.
+
+NumbersTextArea (used only for reference)
+18x12 Rectangular area.
+Inset 7 pixels left and right.
+Inset 2 pixels top and bottom.
+
+LevelPipBorder
+1 pixel border with rounded ends.
+No inset, 32x16
+
+LevelPipBackground
+Solid fill background for TextAreaRing.

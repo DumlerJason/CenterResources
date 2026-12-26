@@ -8,7 +8,6 @@ local ADDON, ns = ...
 -- Names and levels go straight into FontStrings (they may be secret in combat).
 local API, Logic = ns.API, ns.Logic
 local U, NP = API.Unit, API.NamePlate
-local PIP = ns.Style.PIP
 local W = ns.Widgets
 
 local ROW_H, HEADER_H = 18, 20
@@ -68,7 +67,7 @@ local function Row(c, i)
     local r = rows[c][i]
     if not r then
         r = {}
-        r.bg = W.MakeBadgeBG(panel)                      -- the unit frames' level pip
+        r.bg = W.MakeLevelPip(panel)                     -- the unit frames' level pip
         r.level = W.MakeText(panel, math.max(8, math.floor(ns.DB.nameplates.fontSize * 0.75)))
         r.level:SetDrawLayer("OVERLAY", 3)
         r.name = W.MakeText(panel, ns.DB.nameplates.fontSize)
@@ -81,20 +80,19 @@ local function Row(c, i)
 end
 
 local function PlaceRow(r, c, i, colW)
-    local B = ROW_H - 2                                           -- pip diameter (outer edge)
-    local C = B * PIP.size / (PIP.size - 2 * PIP.fitInset)        -- canvas size, as in Layout.lua
-    local x = (c - 1) * colW + 2 + B / 2
+    local B = ROW_H - 2                                           -- pip height; the pip is a 2:1 rectangle
+    local PW = W.SizeLevelPip(r.bg, B)
+    local x = (c - 1) * colW + 2 + PW / 2
     local y = -(HEADER_H + (i - 1) * ROW_H + ROW_H / 2)
     for _, t in ipairs({ r.bg, r.bg.border }) do
         t:ClearAllPoints()
         t:SetPoint("CENTER", panel, "TOPLEFT", x, y)
-        t:SetSize(C, C)
     end
     r.level:ClearAllPoints()
     r.level:SetPoint("CENTER", panel, "TOPLEFT", x, y)
     r.name:ClearAllPoints()
-    r.name:SetPoint("LEFT", panel, "TOPLEFT", x + B / 2 + 4, y)
-    r.name:SetWidth(colW - B - 10)
+    r.name:SetPoint("LEFT", panel, "TOPLEFT", x + PW / 2 + 4, y)
+    r.name:SetWidth(colW - PW - 10)
 end
 
 local function HideRow(r)

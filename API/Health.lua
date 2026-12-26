@@ -67,14 +67,46 @@ function ns.DescribePrediction()
         else
             Add(unit .. ": calculator " .. (b.predict.calc and "created" or "NOT available (fallback APIs)") ..
                 ", shield style " .. ns.Style.PREDICT.shieldStyle)
+            -- the overlay frames: a clip frame with no size / no anchors, or overlays below the border frame, show nothing
+            local function F(v) return type(v) == "number" and string.format("%.1f", v) or "?" end
+            local function Info(name, f)
+                if not f then Add("  " .. name .. ": missing") return end
+                local ok, w, h, n, lvl, shown = pcall(function() return f:GetWidth(), f:GetHeight(), f:GetNumPoints(), f:GetFrameLevel(), f:IsShown() end)
+                Add("  " .. name .. ": " .. (ok and ("size " .. F(w) .. "x" .. F(h) .. ", " .. tostring(n) .. " anchor point(s), level " .. tostring(lvl) .. ", shown " .. tostring(shown)) or "unreadable"))
+            end
+            Info("health bar", b.health)
+            Info("health border frame", b.health.borderFrame)
+            Info("clip frame", b.predict.clip)
+            Info("heal overlay", b.predict.heal)
+            Info("shield overlay", b.predict.shield)
+            Info("health text frame", b.predict.textFrame)
             if b.predict.calc and UnitExists(unit) then
                 local ok, err = pcall(UnitGetDetailedHealPrediction, unit, nil, b.predict.calc)
                 Add("  UnitGetDetailedHealPrediction: " .. (ok and "ok" or ("ERROR " .. tostring(err))))
                 if ok then
                     local ok2, secret = pcall(function() return b.predict.calc:HasSecretValues() end)
                     Add("  HasSecretValues: " .. (ok2 and tostring(secret) or "n/a"))
+                    -- what the calculator returns (a secret value is fine: it goes straight into the bar)
+                    local function Val(fn)
+                        local okv, v = pcall(fn)
+                        if not okv then return "ERROR " .. tostring(v) end
+                        if ns.API.IsSecret(v) then return "secret" end
+                        return tostring(v)
+                    end
+                    Add("  calculator: incoming heals " .. Val(function() return b.predict.calc:GetIncomingHeals() end) ..
+                        ", absorbs " .. Val(function() return b.predict.calc:GetDamageAbsorbs() end) ..
+                        ", health max " .. Val(function() return UnitHealthMax(unit) end))
                 end
             end
+            -- the fill textures the overlays draw with (width 0 = nothing is drawn)
+            local function FillW(sb)
+                local okf, w = pcall(function() return sb:GetStatusBarTexture():GetWidth() end)
+                if not okf then return "unreadable" end
+                if ns.API.IsSecret(w) then return "secret" end
+                return type(w) == "number" and string.format("%.1f", w) or tostring(w)
+            end
+            Add("  fill widths: health " .. FillW(b.health) .. ", heal overlay " .. FillW(b.predict.heal) .. ", shield overlay " .. FillW(b.predict.shield))
+            Add("  testing: /cr predict test shows fixed values on the overlays for 10 s")
         end
     end
     return out

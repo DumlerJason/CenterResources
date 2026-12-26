@@ -44,6 +44,15 @@ function API.AtlasExists(name)
     return ok and info ~= nil and info ~= false
 end
 
+-- FileDataID of a texture path (GetFileIDFromPath), or nil. For a file inside an addon folder a nil answer is NOT proof
+-- that the file is missing (the client may only know its own files): use the preview (/cr textures) to see for sure.
+function API.FileID(path)
+    if not GetFileIDFromPath then return nil end
+    local ok, id = pcall(GetFileIDFromPath, path)
+    if ok and type(id) == "number" then return id end
+    return nil
+end
+
 -- This addon's memory use in KB (Blizzard's counter, which includes garbage not yet collected), or nil.
 local function ReadAddonMemory()
     UpdateAddOnMemoryUsage()

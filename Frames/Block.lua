@@ -4,7 +4,7 @@ local ADDON, ns = ...
 -- Layout is in Frames/Layout.lua, updates are in Frames/Bars.lua, Info.lua, Auras.lua ...
 local API = ns.API
 local S = ns.Style
-local ART, GLOW, PREDICT, PIP, BADGE_BG = S.ART, S.GLOW, S.PREDICT, S.PIP, S.BADGE_BG
+local GLOW, PREDICT = S.GLOW, S.PREDICT
 local W = ns.Widgets
 local MakeBar, MakeText, SavePosition = W.MakeBar, W.MakeText, W.SavePosition
 local HAPPY_TEX = API.Pet.TEXTURE
@@ -29,51 +29,30 @@ local function CreateBlock(unit)
     root:SetClampedToScreen(true)
     local lvl = root:GetFrameLevel()
 
-    -- combat glow: sits behind everything else on the frame
+    -- glow fade driver (every unit has one; only GLOW.units get artwork, added below once the bars and portrait exist)
     local gf = CreateFrame("Frame", nil, root)
-    gf:SetAllPoints(root)
-    gf:SetFrameLevel(lvl)
-    gf:SetAlpha(0)
     b.glowFrame = gf
-    b.glowTA, b.glowR, b.glowG, b.glowB = 0, GLOW.color[1], GLOW.color[2], GLOW.color[3]
-    b.glowTR, b.glowTG, b.glowTB = b.glowR, b.glowG, b.glowB
-    b.glowRing = gf:CreateTexture(nil, "BACKGROUND")
-    b.glowRing:SetTexture(ns.TEX .. GLOW.ringFile)
-    b.glowRing:SetVertexColor(unpack(GLOW.color))
-    -- bar glow = 8 slices per bar (TL, T, TR, L, R, BL, B, BR); texcoords come from the 272x32 file
-    local e, tw, th = GLOW.barEdge, GLOW.barTexW, GLOW.barTexH
-    local u1, u2, v1, v2 = e / tw, 1 - e / tw, e / th, 1 - e / th
-    local SLICES = {   -- name, left, right, top, bottom texcoords
-        TL = { 0,  u1, 0,  v1 }, T = { u1, u2, 0,  v1 }, TR = { u2, 1, 0,  v1 },
-        L  = { 0,  u1, v1, v2 },                          R  = { u2, 1, v1, v2 },
-        BL = { 0,  u1, v2, 1  }, B = { u1, u2, v2, 1  }, BR = { u2, 1, v2, 1  },
-    }
-    b.glowBars = {}
-    for i = 1, 2 do
-        local set = {}
-        for name, tc in pairs(SLICES) do
-            local t = gf:CreateTexture(nil, "BACKGROUND")
-            t:SetTexture(ns.TEX .. GLOW.barFile)
-            t:SetTexCoord(tc[1], tc[2], tc[3], tc[4])
-            t:SetVertexColor(unpack(GLOW.color))
-            set[name] = t
-        end
-        b.glowBars[i] = set
-    end
+    b.glowA, b.glowT = { 0, 0 }, { 0, 0 }              -- current / target alpha of glow level 1 (combat) and 2 (threat)
+    b.glowR, b.glowG, b.glowB = GLOW.color[1], GLOW.color[2], GLOW.color[3]      -- level 2's current colour
+    b.glowTR, b.glowTG, b.glowTB = b.glowR, b.glowG, b.glowB                     -- ... and target colour
 
     -- bars (not clickable: plain StatusBars take no mouse input)
-    b.health = MakeBar(root); b.health:SetFrameLevel(lvl + 1)
-    b.power  = MakeBar(root); b.power:SetFrameLevel(lvl + 1)
+    b.health = MakeBar(root, 1); W.SetBarLevel(b.health, lvl + 1)
+    b.power  = MakeBar(root, 1); W.SetBarLevel(b.power, lvl + 1)
 
-    -- incoming heal / shield overlays (player and target only). They live in a clipping frame the
-    -- size of the health bar, above the health fill but below the portrait and the health text.
+    -- incoming heal / shield overlays (player and target only). They live in a plain holder frame the size of the health
+    -- bar, above the health fill AND its border frame (lvl + 2), below the health text.
+    -- 2.21.5: the holder does NOT clip any more. SetClipsChildren(true) on it made both overlays invisible in game since the
+    -- 2.21.0 bars (proved with /cr predict test / test3: everything shows with clipping off). Clipping is not needed: the heal
+    -- calculator is clamped to the MISSING health, so the heal fill never runs past the bar end, and the "end" shield is
+    -- SetAllPoints on the bar. (Only the "attached" shield style could overflow; it is not the default.)
     if PREDICT.units[unit] then
         local clip = CreateFrame("Frame", nil, root)
         clip:SetFrameLevel(lvl + 1)
-        clip:SetClipsChildren(true)
+        clip:SetAllPoints(b.health)
         local function Overlay(col)
             local sb = CreateFrame("StatusBar", nil, clip)
-            sb:SetFrameLevel(lvl + 2)
+            sb:SetFrameLevel(lvl + 3)
             sb:SetStatusBarTexture(ns.FLAT)
             sb:SetStatusBarColor(col[1], col[2], col[3], col[4])
             sb:SetMinMaxValues(0, 1)
@@ -85,7 +64,7 @@ local function CreateBlock(unit)
         -- keep the health text above the overlays
         local tf = CreateFrame("Frame", nil, root)
         tf:SetAllPoints(b.health)
-        tf:SetFrameLevel(lvl + 3)
+        tf:SetFrameLevel(lvl + 4)
         b.predict.textFrame = tf
         if pcall(b.health.text.SetParent, b.health.text, tf) then
             b.health.text:ClearAllPoints()
@@ -99,27 +78,16 @@ local function CreateBlock(unit)
     pf:SetFrameLevel(lvl + 3)
     b.portraitFrame = pf
 
-    -- Every portrait layer is sized in LayoutBlock to the same 256-style canvas, centred on pf.
-    -- fully opaque black disc as wide as the portrait ring: hides glow / bar ends behind the portrait
-    b.solid = pf:CreateTexture(nil, "BACKGROUND", nil, -8)
-    b.solid:SetTexture(ns.TEX .. ART.mask)
-    b.solid:SetVertexColor(0, 0, 0, 1)
+    -- Portrait layers (opaque background, the masked portrait, the class / reaction coloured ring): all share one
+    -- 128-style canvas, sized and centred on pf by W.LayoutPortrait (called from LayoutBlock).
+    b.portraitParts = W.MakePortrait(pf)
+    b.portrait, b.portraitMask, b.ring = b.portraitParts.portrait, b.portraitParts.mask, b.portraitParts.ring
 
-    b.disk = pf:CreateTexture(nil, "BACKGROUND")           -- dark backdrop behind the portrait
-    b.disk:SetTexture(ns.TEX .. ART.mask)
-    b.disk:SetVertexColor(unpack(ART.backingColor))
-
-    b.portrait = pf:CreateTexture(nil, "ARTWORK")          -- the 3D/2D portrait, under the frame
-    b.portraitMask = pf:CreateMaskTexture()
-    b.portraitMask:SetTexture(ns.TEX .. ART.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    b.portrait:AddMaskTexture(b.portraitMask)
-
-    b.ring = pf:CreateTexture(nil, "OVERLAY", nil, 1)      -- class/reaction coloured ring
-    b.ring:SetTexture(ns.TEX .. ART.ring)
-
-    b.border = pf:CreateTexture(nil, "OVERLAY", nil, 2)    -- bevelled border, on top of the ring
-    b.border:SetTexture(ns.TEX .. ART.border)
-    b.border:SetVertexColor(unpack(ART.borderColor))       -- gold; the greyscale bevel survives the tint
+    -- glow artwork (player frame): the portrait's two glow rings and the two glow levels around each bar
+    if GLOW.units[unit] then
+        W.AddPortraitGlow(b.portraitParts, pf)                 -- everything starts hidden; Frames/Glow.lua colours and fades it
+        for _, bar in ipairs({ b.health, b.power }) do W.AddBarGlow(bar) end
+    end
 
     -- status icons
     local icons = CreateFrame("Frame", nil, root)
@@ -129,11 +97,11 @@ local function CreateBlock(unit)
 
     -- Draw order inside the icon frame: backgrounds at OVERLAY sublevel 0, icons/text at 2-3,
     -- so an icon always renders ON TOP of its background disc.
-    -- A badge = background (pip_background, sublevel 0) + icon (2-3) + border (pip_border, 4).
+    -- A badge = background (PortraitBackground, sublevel 0) + icon (2-3) + ring (PortraitRing, 4).
     -- The border is stored on the background as bg.border and shown/hidden with ShowBadge().
     local function BadgeBG(col) return W.MakeBadgeBG(icons, col) end
 
-    -- PvP: b.pvp is the faction-coloured disc (Pip.tga); b.pvpIcon is the emblem on top of it.
+    -- PvP: b.pvp is the faction-coloured disc (PortraitBackground); b.pvpIcon is the emblem on top of it.
     b.pvp = BadgeBG()
     b.pvpIcon = icons:CreateTexture(nil, "OVERLAY", nil, 2)
     b.pvpIcon:Hide()
@@ -155,7 +123,7 @@ local function CreateBlock(unit)
     b.resting:SetTextColor(0.6, 0.8, 1)
     b.resting:SetDrawLayer("OVERLAY", 3)
 
-    b.levelBG = BadgeBG()
+    b.levelBG = W.MakeLevelPip(icons)             -- the level pip is a rectangle (LevelPipBackground / LevelPipBorder)
     b.level = MakeText(icons, 12)
     b.level:SetDrawLayer("OVERLAY", 3)
     b.name  = MakeText(icons, 12)
@@ -196,7 +164,7 @@ local function CreateBlock(unit)
         b.happyFace:SetVertexColor(1, 1, 1, 1)
         local fmask = icons:CreateMaskTexture()
         fmask:SetAllPoints(b.happyFace)
-        fmask:SetTexture(ns.TEX .. "Mask", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        fmask:SetTexture(ns.TEX .. S.PORTRAIT.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         b.happyFace:AddMaskTexture(fmask)
         b.happyFace:Hide()
 

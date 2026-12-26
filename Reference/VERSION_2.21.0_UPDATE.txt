@@ -1,0 +1,23 @@
+Read the PROJECT_NOTES.txt first.  This is information entered by Claude (you) detailing progress up to this point.
+
+This update intends to update the tga files used for displaying frames and nameplates.
+The graphics files being used are listed in BarAssembly.txt, LevelPip.txt and PortraitAssembly.txt.
+The will be stored in the Textures2 folder.
+
+The level pip will use the LevelPip graphics instead of the current portrait graphics and it will be a distinct element from the other pips.
+
+The Health and energy bars will use the graphics noted in the BarAssembly.txt document.
+Cast bars will use the graphics noted in the BarAssembly.txt document.
+
+There are now graphics for "Glow1" and "Glow2".  Glow1 will be used as an indicator for combat.  Glow2 will be used as an indicator for threat.  This replaces the current setup where both combat and threat are indicated using a single glow graphic.
+
+The health and energy bars will no longer overlap with the portrait.  Instead, they will display within 4 pixels of the portrait.  In the current configuration, the health bar and energy bar are displayed to the right and left of the portrait.  Before being scaled, the portrait graphics are 128 pixels wide.  If the portrait graphic is placed with the top left corner at 0, 0, the bar to the right of the portrait would be placed at an x coordinate of 132 (4 pixels past the right side).  The bar to the left of the portrait would have its right x coordinate be -4 (4 pixels to the left of the left side of the portrait).
+
+There will now be a border around the health, energy and cast bars.  The graphics are setup to be displayed using the 9-slice method.  The coordinates of the slices are noted in the BarAssembly.txt file. Please note that in the Bar.tga file, the area where the border and glows would be is transparent or empty space.  This will have to be accounted for in some way when displaying health, energy or casts.
+
+Detailed in the PortraitAssembly.txt file are the docking points for the pips that will be docked to the portrait ring.  Pips should no longer overlap with the portrait or portrait mask and obscure it.  If a pip would be docked to a portrait's North point, the pip's South point should be used.  The scaling of the pips will be unchanged from the current version, and the pips are using the portrait's graphics.  The point in the scaled pip will have to be calculated for this docking.
+
+All pip backgrounds should be 100% alpha, with no transparency.  Frame backgrounds should have 100% alpha with no transparency.
+
+Health and mana bars for Nameplates will use the Border2 graphics instead of the Border1 graphics.  These are simplified border graphics.  The target castbar will use the Border1 graphics.
+

@@ -35,8 +35,28 @@ local ADDON, ns = ...
 -- Everything is created lazily, and every update is safe to call at any time.
 local API, Logic = ns.API, ns.Logic
 local U, NP, Pw = API.Unit, API.NamePlate, API.Power
-local T, PIP, ART, CAST = ns.Style.PLATE, ns.Style.PIP, ns.Style.ART, ns.Style.CAST
+local T, CAST = ns.Style.PLATE, ns.Style.CAST
+local BAR = ns.Style.BAR
 local W = ns.Widgets
+
+-- Plate geometry (px, before the plate's scale). The portrait frame is T.portraitSize (the ring's diameter) at the
+-- plate's near edge; the portrait artwork sticks out `margin` beyond it, and the bars' outer (border) edge is `gap`
+-- outside the artwork. The bars (Border2) extend BAR.padX / BAR.padY outside their fill.
+--   x: [portrait D][margin + gap][padX][ fill barW ][padX]
+--   y: [padY][ health fill barH ][padY] T.gap [padY][ power fill powerH ][padY]
+local metrics      -- built once: the constants never change while playing, and P.Width runs from the 0.1s ticker
+local function Metrics()
+    if not metrics then
+        local _, gap, margin = W.PortraitMetrics(T.portraitSize)
+        local inset = margin + gap
+        metrics = {
+            inset  = inset,
+            width  = T.portraitSize + inset + 2 * BAR.padX + T.barW,
+            height = T.barH + T.powerH + T.gap + 4 * BAR.padY,
+        }
+    end
+    return metrics
+end
 
 local plates = {}              -- every plate, in creation order (the Target plate must be updated before ToT)
 ns.UnitPlates = plates
@@ -154,29 +174,30 @@ function ns.NewUnitPlate(def)
     local function Build()
         local D = T.portraitSize
         local PB = T.pipSize
-        local PC = PB * PIP.size / (PIP.size - 2 * PIP.fitInset)      -- level pip artwork canvas, as in Layout.lua
-        local S  = D * ART.size / (ART.size - 2 * ART.fitInset)       -- portrait artwork canvas, as in Layout.lua
+        local PC = W.ElitePipCanvas(PB)                                -- the elite pip's artwork canvas (sized from its icon, 2.21.1)
         local near, far = mirrored and "RIGHT" or "LEFT", mirrored and "LEFT" or "RIGHT"   -- portrait side / bar side
 
         root = CreateFrame("Frame", def.frameName, UIParent)
         root:SetFrameStrata(T.strata)
         root:SetFrameLevel(def.frameLevel or T.levelGeneric)    -- set BEFORE the children are made: they follow it
-        root:SetSize(D + T.portraitGap + T.barW, T.barH + T.gap + T.powerH)
+        local M = Metrics()
+        local PX, PY = BAR.padX, BAR.padY
+        root:SetSize(M.width, M.height)
         root:EnableMouse(false)
         root:Hide()
         local lvl = root:GetFrameLevel()
 
-        health = W.MakeBar(root, T.solidAlpha)
-        health:SetFrameLevel(lvl + 1)
+        health = W.MakeBar(root, 2)
+        W.SetBarLevel(health, lvl + 1)
         health:SetSize(T.barW, T.barH)
-        health:SetPoint("TOP" .. far, root, "TOP" .. far, 0, 0)
+        health:SetPoint("TOP" .. far, root, "TOP" .. far, mirrored and PX or -PX, -PY)
         health:SetReverseFill(mirrored)            -- fills away from the portrait
         health.text:Hide()
 
-        power = W.MakeBar(root, T.solidAlpha)
-        power:SetFrameLevel(lvl + 1)
+        power = W.MakeBar(root, 2)
+        W.SetBarLevel(power, lvl + 1)
         power:SetSize(T.barW, T.powerH)
-        power:SetPoint("TOP" .. far, health, "BOTTOM" .. far, 0, -T.gap)
+        power:SetPoint("TOP" .. far, health, "BOTTOM" .. far, 0, -(2 * PY + T.gap))     -- border + gap + border
         power:SetReverseFill(mirrored)
         power.text:Hide()
 
@@ -185,50 +206,31 @@ function ns.NewUnitPlate(def)
         pf:SetSize(D, D)
         pf:SetPoint(near, root, near, 0, 0)
         pf:SetFrameLevel(lvl + 3)
-        local function Fit(t, size)
-            t:ClearAllPoints()
-            t:SetPoint("CENTER", pf, "CENTER", 0, 0)
-            t:SetSize(size, size)
-        end
-        local solid = pf:CreateTexture(nil, "BACKGROUND", nil, -8)      -- opaque black disc behind everything
-        solid:SetTexture(ns.TEX .. ART.mask)
-        solid:SetVertexColor(0, 0, 0, 1)
-        local disk = pf:CreateTexture(nil, "BACKGROUND")                -- dark backdrop
-        disk:SetTexture(ns.TEX .. ART.mask)
-        disk:SetVertexColor(unpack(ART.backingColor))
-        portrait = pf:CreateTexture(nil, "ARTWORK")
-        local mask = pf:CreateMaskTexture()
-        mask:SetTexture(ns.TEX .. ART.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        portrait:AddMaskTexture(mask)
-        ring = pf:CreateTexture(nil, "OVERLAY", nil, 1)                 -- class / reaction coloured ring
-        ring:SetTexture(ns.TEX .. ART.ring)
-        Fit(portrait, S * ART.portraitScale); Fit(mask, S * ART.portraitScale)
-        Fit(disk, S * ART.portraitScale + 2 * ART.backingPad)
-        Fit(solid, S * ART.portraitScale + 2 * ART.backingPad)
-        Fit(ring, S)
+        local parts = W.MakePortrait(pf)                                -- background, masked portrait, ring (as Block.lua)
+        local canvas = W.LayoutPortrait(parts, pf, D)
+        portrait, ring = parts.portrait, parts.ring
         pb.portrait = portrait
 
-        -- small level pip centred just under the BOTTOM edge of the portrait
+        -- level pip: a 2:1 rectangle docked on the portrait's SOUTH point (its north edge touches it)
         local icons = CreateFrame("Frame", nil, root)
         icons:SetAllPoints(root)
         icons:SetFrameLevel(lvl + 6)
-        pip = W.MakeBadgeBG(icons)
-        for _, t in ipairs({ pip, pip.border }) do
-            t:ClearAllPoints()
-            t:SetPoint("CENTER", pf, "BOTTOM", 0, -PB * T.pipDrop)
-            t:SetSize(PC, PC)
-        end
+        pip = W.MakeLevelPip(icons)
+        W.SizeLevelPip(pip, PB)
+        W.DockLevelPip(pip, pf, ns.Style.PORTRAIT.slots.level, canvas)
         level = W.MakeText(icons, T.levelFont)
         level:SetDrawLayer("OVERLAY", 3)
-        level:SetPoint("CENTER", pf, "BOTTOM", 0, -PB * T.pipDrop)
+        level:SetPoint("CENTER", pip, "CENTER", 0, 0)
 
-        -- elite pip (2.18.0): the same size as the level pip, mirrored to just ABOVE the portrait's top edge
+        -- elite pip (2.18.0): a round pip the size of the level pip's height, docked on the portrait's NORTH point
         elite = W.MakeElitePip(icons)
-        W.PlaceElitePip(elite, PC, pf, "TOP", 0, PB * T.pipDrop)
+        local ex, ey = W.DockRound("N", canvas, PC)
+        W.PlaceElitePip(elite, PC, pf, "CENTER", ex, ey)
 
         -- name under the bars (anchored to the power bar so it does not move when the power bar hides)
-        nameText = W.MakeText(root, T.nameFont)
-        nameText:SetPoint("TOP", power, "BOTTOM", 0, -T.nameGap)
+        -- on the icons frame (above the bars): with a negative PLATE.nameGap the power bar's artwork reaches the name row
+        nameText = W.MakeText(icons, T.nameFont)
+        nameText:SetPoint("TOP", power, "BOTTOM", 0, -(PY + T.nameGap))
         nameText:SetWidth(T.barW)
         nameText:SetJustifyH("CENTER")
         if nameText.SetWordWrap then nameText:SetWordWrap(false) end
@@ -242,14 +244,16 @@ function ns.NewUnitPlate(def)
             h:SetFrameLevel(lvl + 2)
             rows[key].holder = h
         end
+        -- the rows start at the portrait-side end of the bars' OUTER border edge
         local corner = "BOTTOM" .. near
-        rows.debuffs.holder:SetPoint(corner, health, "TOP" .. near, 0, T.auraLift)
-        rows.buffs.holder:SetPoint(corner, nameText, corner, 0, -(T.buffGap + T.auraSize))
+        local nx = mirrored and PX or -PX
+        rows.debuffs.holder:SetPoint(corner, health, "TOP" .. near, nx, PY + T.auraLift)
+        rows.buffs.holder:SetPoint(corner, nameText, corner, nx, -(T.buffGap + T.auraSize))
 
         -- cast bar (optional): as wide as the bars; placed by PlaceCast each time a cast starts / the buffs change
         if def.castbar then
-            castbar = ns.NewCastBar(root, CAST.plateH, CAST.plateFont, T.solidAlpha)
-            castbar:SetFrameLevel(lvl + 1)
+            castbar = ns.NewCastBar(root, CAST.plateH, CAST.plateFont)
+            W.SetBarLevel(castbar, lvl + 1)
             castEntry = ns.RegisterCastBar({
                 unit = UNIT, bar = castbar, label = def.label,
                 enabled = function() return ns.Cfg(def.key)[def.castbar] and true or false end,
@@ -413,7 +417,8 @@ function ns.NewUnitPlate(def)
     function P.PlaceCast()
         if not castbar then return end
         local buffs = (not state.auraFailed) and ns.CastUnitHasBuffs(UNIT) ~= false
-        local dy = T.nameGap + (T.nameFont + 2) + CAST.plateGap
+        -- fill to fill: the power bar's bottom border, the name, (the buff row,) the gap, the cast bar's top border
+        local dy = BAR.padY + T.nameGap + (T.nameFont + 2) + CAST.plateGap + BAR.padY
         if buffs then dy = dy + T.buffGap + T.auraSize end
         castbar:ClearAllPoints()
         castbar:SetPoint("TOPLEFT", power, "BOTTOMLEFT", 0, -dy)
@@ -470,7 +475,7 @@ function ns.NewUnitPlate(def)
         return c.enabled and (U.Exists(UNIT) or not ns.DB.general.locked) and true or false
     end
     -- Width of this plate on screen (px, UIParent units) = root width x its scale
-    function P.Width() return (T.portraitSize + T.portraitGap + T.barW) * ns.Cfg(def.key).scale end
+    function P.Width() return Metrics().width * ns.Cfg(def.key).scale end
 
     -- force = re-anchor even if nothing changed (options changed, layout changed)
     function P.Update(force)
@@ -495,8 +500,8 @@ function ns.NewUnitPlate(def)
 
         local path = W.BarPath()
         if path ~= state.path then
-            health:SetStatusBarTexture(path)
-            power:SetStatusBarTexture(path)
+            W.SetBarTexture(health, path)
+            W.SetBarTexture(power, path)
             state.path = path
         end
 

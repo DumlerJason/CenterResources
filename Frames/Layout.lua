@@ -3,7 +3,7 @@ local ADDON, ns = ...
 -- Sizes and positions everything inside a block. Out of combat only (protected frames).
 local API = ns.API
 local S = ns.Style
-local ART, GLOW, PREDICT, PIP = S.ART, S.GLOW, S.PREDICT, S.PIP
+local PREDICT, PIP = S.PREDICT, S.PIP
 local W = ns.Widgets
 
 ------------------------------------------------------------
@@ -39,11 +39,19 @@ function ns.LayoutPips(b, n, powerType)
     b.secN, b.secSize, b.secType = n, size, powerType
 end
 
+-- How far a frame's bars reach beyond the root's left / right edge (the root is the portrait ring's square): the
+-- portrait artwork's margin, the gap, then the bar with its 9 px borders.
+function ns.BarReach(c)
+    local _, gap, margin = W.PortraitMetrics(c.portraitSize)
+    local pad = S.BAR.padX
+    return margin + gap + pad + c.barLength + pad
+end
+
 function ns.ApplyLock(b)
     local c = ns.Cfg(b.unit)
     local g = ns.DB.general
     local root = b.root
-    local L = c.barLength - c.portraitSize * c.barOverlap / 100
+    local L = ns.BarReach(c)
 
     b.overlay:SetShown(not g.locked and c.enabled)
     if g.locked then
@@ -100,7 +108,6 @@ function ns.LayoutBlock(b)
     local g = ns.DB.general
     local root = b.root
     local D, L, H = c.portraitSize, c.barLength, c.barHeight
-    local R = D / 2
 
     root:SetScale(c.scale)
     root:SetSize(D, D)
@@ -108,18 +115,22 @@ function ns.LayoutBlock(b)
     local pos = ns.GetPos(b.unit)
     root:SetPoint("CENTER", UIParent, "CENTER", pos.x / c.scale, pos.y / c.scale)
 
-    local overlap = D * c.barOverlap / 100
+    -- The bars no longer overlap the portrait: each bar's OUTER (border) edge is `gap` outside the portrait artwork's
+    -- canvas edge, so its fill starts a further padX (the 9 px border) away.
+    local _, gap, margin = W.PortraitMetrics(D)
+    local PX, PY = S.BAR.padX, S.BAR.padY
+    local off = margin + gap + PX                     -- root edge -> the fill's near end
     local left, right = b.health, b.power
     if c.mirror then left, right = b.power, b.health end
 
     left:ClearAllPoints()
     left:SetSize(L, H)
-    left:SetPoint("RIGHT", root, "LEFT", overlap, 0)
+    left:SetPoint("RIGHT", root, "LEFT", -off, 0)
     left:SetReverseFill(true)
 
     right:ClearAllPoints()
     right:SetSize(L, H)
-    right:SetPoint("LEFT", root, "RIGHT", -overlap, 0)
+    right:SetPoint("LEFT", root, "RIGHT", off, 0)
     right:SetReverseFill(false)
 
     local fontSize = math.max(9, math.floor(H * 0.65))
@@ -130,96 +141,64 @@ function ns.LayoutBlock(b)
 
     b.ring:SetShown(g.showRing)
 
-    -- portrait artwork: scale the 256 canvas so the chosen inset lands on the portrait diameter
-    local S = D * ART.size / (ART.size - 2 * ART.fitInset)
-    local function Fit(t, size)
-        t:ClearAllPoints()
-        t:SetPoint("CENTER", b.portraitFrame, "CENTER", 0, 0)
-        t:SetSize(size, size)
-    end
-    for _, t in ipairs({ b.ring, b.border }) do Fit(t, S) end
-    -- portrait, its mask and the dark backdrop shrink together so the mask edge stays aligned
-    for _, t in ipairs({ b.portrait, b.portraitMask }) do Fit(t, S * ART.portraitScale) end
-    Fit(b.disk, S * ART.portraitScale + 2 * ART.backingPad)   -- a little larger than the portrait, like the bar backdrops
-    b.border:SetShown(ART.showBorder)
-    -- opaque disc: as wide as the portrait backdrop and (when shown) the ring / border artwork
-    do
-        local solid = S * ART.portraitScale + 2 * ART.backingPad
-        local inset
-        if g.showRing then inset = ART.ringInset end
-        if ART.showBorder then inset = math.min(inset or ART.borderInset, ART.borderInset) end
-        if inset then solid = math.max(solid, S * (ART.size - 2 * inset) / ART.size) end
-        Fit(b.solid, solid)
-    end
+    -- Laid out FIRST so that nothing below can keep the heal / shield overlays from getting their anchors.
+    LayoutPredict(b, L)
 
-    -- glow artwork: ring glow scales with the ring canvas; bar glow is a 9-slice hugging each bar
-    Fit(b.glowRing, S * GLOW.ringSize / ART.size)
-    b.glowRing:ClearAllPoints()
-    b.glowRing:SetPoint("CENTER", b.portraitFrame, "CENTER", 0, 0)
-    for i, bar in ipairs({ b.health, b.power }) do
-        local s, e = b.glowBars[i], GLOW.barEdge
-        for _, t in pairs(s) do t:ClearAllPoints() end
-        -- corners: fixed e x e squares just outside each bar corner
-        s.TL:SetSize(e, e); s.TL:SetPoint("BOTTOMRIGHT", bar, "TOPLEFT", 0, 0)
-        s.TR:SetSize(e, e); s.TR:SetPoint("BOTTOMLEFT",  bar, "TOPRIGHT", 0, 0)
-        s.BL:SetSize(e, e); s.BL:SetPoint("TOPRIGHT",    bar, "BOTTOMLEFT", 0, 0)
-        s.BR:SetSize(e, e); s.BR:SetPoint("TOPLEFT",     bar, "BOTTOMRIGHT", 0, 0)
-        -- edges: e thick, stretched along the bar side
-        s.T:SetHeight(e); s.T:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", 0, 0); s.T:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", 0, 0)
-        s.B:SetHeight(e); s.B:SetPoint("TOPLEFT", bar, "BOTTOMLEFT", 0, 0); s.B:SetPoint("TOPRIGHT", bar, "BOTTOMRIGHT", 0, 0)
-        s.L:SetWidth(e);  s.L:SetPoint("TOPRIGHT", bar, "TOPLEFT", 0, 0);   s.L:SetPoint("BOTTOMRIGHT", bar, "BOTTOMLEFT", 0, 0)
-        s.R:SetWidth(e);  s.R:SetPoint("TOPLEFT", bar, "TOPRIGHT", 0, 0);   s.R:SetPoint("BOTTOMLEFT", bar, "BOTTOMRIGHT", 0, 0)
-    end
-
-    -- icons around the portrait
-    b.iconFrame:SetShown(c.showIcons)
     local s = math.max(10, D * 0.26)
-    local function Place(obj, deg, size, push)
-        local rad = math.rad(deg)
-        obj:ClearAllPoints()
-        obj:SetPoint("CENTER", root, "CENTER", math.cos(rad) * R * (push or 1), math.sin(rad) * R * (push or 1))
-        if size then obj:SetSize(size, size) end
-    end
-    -- Badge = background + icon + border, all centred on the same point of the portrait edge.
-    local B    = math.max(24, s * 1.5)                          -- outer (border) diameter
-    local C    = B * PIP.size / (PIP.size - 2 * PIP.fitInset)   -- size of the 64-style canvas
-    local disc = B * PIP.discRatio                              -- visible background diameter
-    -- iconScale: icon size as a fraction of the disc (ignored for text).
-    -- badgeScale: shrinks/grows only the background + border, never the contents.
-    local function Badge(bg, obj, deg, iconScale, badgeScale)
-        local rad = math.rad(deg)
-        local x, y = math.cos(rad) * R, math.sin(rad) * R
-        for _, t in ipairs({ bg, bg.border }) do
-            t:ClearAllPoints()
-            t:SetPoint("CENTER", root, "CENTER", x, y)
-            t:SetSize(C * (badgeScale or 1), C * (badgeScale or 1))
-        end
-        obj:ClearAllPoints()
-        obj:SetPoint("CENTER", root, "CENTER", x, y)
-        if iconScale then obj:SetSize(disc * iconScale, disc * iconScale) end   -- unaffected by badgeScale
-        return x, y
-    end
-    Badge(b.pvp,       b.pvpIcon,  45,  1.0, 0.6)
-    Badge(b.combatBG,  b.combat,   135, 1.0, 0.6)
-    Badge(b.leaderBG,  b.leader,  -135, 1.0, 0.6)
-    Badge(b.levelBG,   b.level,   -90, nil, 0.6)               -- text keeps its font size; badge is 75%
-    Place(b.resting, -45, nil)                                  -- "zZz": no background or border
-    Place(b.marker,  90,  s * 1.0, 1.05)
-    if b.happyPip then
-        local x, y = Badge(b.happyPip, b.happyFace, -30, 1.0, 0.6)
-        b.happyHit:ClearAllPoints()
-        b.happyHit:SetPoint("CENTER", root, "CENTER", x, y)
-        b.happyHit:SetSize(B, B)
-    end
+    local B = math.max(24, s * 1.5)              -- the frame's badge size; icons are PIP.iconRatio x B, the pip background + ring PIP.ringOverIcon x the icon
+    -- portrait layers, pips and icons: an error in here is listed by /cr errors and must not stop the rest of the layout
+    ns.Safe(function()
+        -- portrait artwork: the 128 canvas is scaled so the RING's outer diameter is D (portraitSize)
+        local canvas = W.LayoutPortrait(b.portraitParts, b.portraitFrame, D)
 
-    -- elite pip: centred on the OUTER end of the health bar (the end away from the portrait), same badge size as the level
-    if b.elite then
-        local outer = c.mirror and "RIGHT" or "LEFT"      -- mirror = health on the right
-        W.PlaceElitePip(b.elite, C * ns.Style.ELITE.frameBadge, b.health, outer, 0, 0)
-    end
+        -- icons around the portrait (2.21.0: docked on the portrait artwork's connection points, never overlapping it)
+        b.iconFrame:SetShown(c.showIcons)
+        local PS = S.PORTRAIT.slots
+        local iconBase = B * PIP.iconRatio
+        -- Round pip = background + ring, with the icon on top, all centred on the same docked point. The background + ring
+        -- are sized from the icon (2.21.1: icon size x PIP.ringOverIcon), so they always stay a little larger than it.
+        local function Badge(bg, obj, slot, iconScale)
+            local pc = W.RoundPipCanvasFor(iconBase * iconScale)
+            local x, y = W.DockRound(slot, canvas, pc)
+            for _, t in ipairs({ bg, bg.border }) do
+                t:ClearAllPoints()
+                t:SetPoint("CENTER", root, "CENTER", x, y)
+                t:SetSize(pc, pc)
+            end
+            obj:ClearAllPoints()
+            obj:SetPoint("CENTER", root, "CENTER", x, y)
+            if iconScale then obj:SetSize(iconBase * iconScale, iconBase * iconScale) end
+            return x, y
+        end
+        Badge(b.pvp,      b.pvpIcon, PS.pvp,    1.0)
+        Badge(b.combatBG, b.combat,  PS.combat, 1.0)
+        Badge(b.leaderBG, b.leader,  PS.leader, 1.0)
+        -- level pip: a 2:1 rectangle, the old round pip's size as its height, its north edge on the portrait's south point
+        W.SizeLevelPip(b.levelBG, B * 0.6)
+        W.DockLevelPip(b.levelBG, root, PS.level, canvas)
+        b.level:ClearAllPoints()
+        b.level:SetPoint("CENTER", b.levelBG, "CENTER", 0, 0)
+        W.DockRect(b.resting, root, PS.resting, canvas)               -- "zZz": no background or border
+        b.marker:SetSize(s, s)
+        W.DockRect(b.marker, root, PS.marker, canvas)
+        if b.happyPip then
+            local x, y = Badge(b.happyPip, b.happyFace, PS.happiness, 0.8)
+            b.happyHit:ClearAllPoints()
+            b.happyHit:SetPoint("CENTER", root, "CENTER", x, y)
+            b.happyHit:SetSize(iconBase * PIP.ringOverIcon, iconBase * PIP.ringOverIcon)   -- covers the pip's ring
+        end
+    end)
+
+    ns.Safe(function()
+        -- elite pip: centred on the OUTER end of the health bar (the end away from the portrait), same size as the round pips
+        if b.elite then
+            local outer = c.mirror and "RIGHT" or "LEFT"      -- mirror = health on the right
+            W.PlaceElitePip(b.elite, W.ElitePipCanvas(B * ns.Style.ELITE.frameBadge), b.health, outer, (outer == "LEFT") and -PX or PX, 0)   -- on the border's outer end
+        end
+    end)
 
     b.name:ClearAllPoints()
-    b.name:SetPoint("TOP", b.health, "BOTTOM", 0, -2)
+    b.name:SetPoint("TOP", b.health, "BOTTOM", 0, -(PY + 2))
     b.name:SetShown(c.showName)
 
     if b.sec then
@@ -227,12 +206,11 @@ function ns.LayoutBlock(b)
         b.sec:SetPoint("TOP", root, "BOTTOM", 0, -16)
     end
 
-    ns.LayoutAuras(b, L, overlap, D, not c.mirror)
-    LayoutPredict(b, L)
+    ns.LayoutAuras(b, D, not c.mirror)
     ns.LayoutFrameCastBar(b)          -- Target frame only: the cast bar under the health bar / name
 
     -- unlock overlay extents
-    local ext = L - overlap + 6
+    local ext = ns.BarReach(c) + 6
     b.overlay:ClearAllPoints()
     b.overlay:SetPoint("TOPLEFT", root, "TOPLEFT", -ext, 14)
     b.overlay:SetPoint("BOTTOMRIGHT", root, "BOTTOMRIGHT", ext, -26)

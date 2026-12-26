@@ -219,8 +219,6 @@ local function BuildUnitTab(content, unit)
     g, s = bool("hideDefault")
     P(NewCheck(p1, "Hide Blizzard's default frame", g, s), p1, 1, 4)
 
-    g, s = num("barOverlap")
-    P(NewSlider(p1, "Bar overlap under portrait (%)", 0, 20, 1, g, s, "%"), p1, 1, 5)
     if unit == "target" then
         g, s = bool("castbar")
         P(NewCheck(p1, "Show cast bar (under the frame)", g, s), p1, 0, 5)
@@ -278,6 +276,10 @@ local function BuildGeneralTab(content)
         function() return G().showRing end,
         function(v) G().showRing = v; ns.Refresh() end), content, 0, 4)
 
+    Place(NewCheck(content, "Combat text beside the nameplates",
+        function() return G().combatText end,
+        function(v) G().combatText = v; ns.Refresh() end), content, 0, 5)
+
     Place(NewSlider(content, "Player opacity in combat", 0, 1, 0.05,
         function() return G().combatAlpha end,
         function(v) G().combatAlpha = v; ns.UpdateAlpha() end), content, 1, 0)
@@ -304,6 +306,7 @@ local function BuildGeneralTab(content)
         end
         armed = false
         self.text:SetText("Reset ALL settings")
+        ns.RestoreCombatTextCVars()   -- first: wiping loses the values to put back
         wipe(ns.DB)
         ns.CopyDefaults(ns.DEFAULTS, ns.DB)
         ns.Refresh()

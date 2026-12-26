@@ -17,7 +17,7 @@ ns.UNITS = { "player", "target", "targettarget", "pet", "focus" }
 -- Names shown on the unlock overlay (anything not listed is just the capitalised unit token).
 ns.UNIT_LABELS = { targettarget = "Target of Target" }
 
-ns.TEX  = "Interface\\AddOns\\" .. ADDON .. "\\Textures\\"
+ns.TEX  = "Interface\\AddOns\\" .. ADDON .. "\\Textures2\\"   -- 2.21.0: the new artwork (Textures\ is no longer read)
 ns.FLAT = "Interface\\Buttons\\WHITE8X8"
 
 ns.DEFAULTS = {
@@ -27,7 +27,7 @@ ns.DEFAULTS = {
     general = {
         locked           = true,
         healthColor      = "green",   -- green | class
-        barStyle         = "smooth",  -- smooth (Textures\Bar.tga) | flat
+        barStyle         = "smooth",  -- smooth (Textures2\Bar.tga) | flat
         textMode         = "percent", -- percent | value | both | none
         showRing         = true,
         idleAlpha        = 0.5,       -- player frame, out of combat
@@ -35,7 +35,9 @@ ns.DEFAULTS = {
         secondaryEnabled = true,
         secondarySize    = 12,
         hideAuraBars     = false,     -- hide Blizzard's own buff/debuff bars
+        combatText       = true,      -- floating numbers beside the big nameplates; the engine's world numbers off
     },
+    fctCVars = {},   -- the values the engine's combat text CVars had, to put back when combatText is turned off
     -- Nameplate list panel: every available nameplate (name + level) in three columns.
     -- Its position / scale are per Edit Mode layout, in units.plates below.
     nameplates = {
@@ -46,13 +48,13 @@ ns.DEFAULTS = {
     },
     -- These are the TEMPLATE for a layout that has no settings yet (and the migration source).
     units = {
-        player = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 64, barLength = 190, barOverlap = 4, barHeight = 18,
+        player = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 64, barLength = 190, barHeight = 18,
                    showName = false, showIcons = true, mirror = false, pos = { x = 0,    y = -190 } },
-        target = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 56, barLength = 170, barOverlap = 4, barHeight = 16,
+        target = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 1,   portraitSize = 56, barLength = 170, barHeight = 16,
                    showName = true,  showIcons = true, mirror = true,  castbar = true, pos = { x = 0,    y = 200  } },
-        pet    = { enabled = true, happiness = "auto", hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.9, countScale = 0.4 }, scale = 0.5, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
+        pet    = { enabled = true, happiness = "auto", hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.9, countScale = 0.4 }, scale = 0.5, portraitSize = 40, barLength = 120, barHeight = 12,
                    showName = false, showIcons = true, mirror = false, pos = { x = -440, y = -190 } },
-        targettarget = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
+        targettarget = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barHeight = 12,
                    showName = true,  showIcons = true, mirror = true,  pos = { x = 440,  y = 200  } },
         plates = { scale = 1, pos = { x = 0, y = 340 } },   -- the nameplate list panel (not a unit frame)
         -- Target of Target nameplate: pos = offset (px) of its right edge from the LEFT edge of the target's nameplate
@@ -62,7 +64,7 @@ ns.DEFAULTS = {
         -- Target nameplate: pos = offset (px) from the centre of the engine's target plate. The plate is centred on it
         -- alone, or - when the target has a target - the Target + ToT plates are centred on it as a pair.
         targetplate = { enabled = true, hideDefault = true, castbar = true, scale = 1, pos = { x = 0, y = 0 } },
-        focus  = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barOverlap = 4, barHeight = 12,
+        focus  = { enabled = true, hideDefault = false, auras = { enabled = true, altMethod = false, maxCount = 10, sizeRatio = 0.4, spacing = 2, timerScale = 0.5, countScale = 0.4 }, scale = 0.9, portraitSize = 40, barLength = 120, barHeight = 12,
                    showName = true,  showIcons = true, mirror = true,  pos = { x = 440,  y = -190 } },
     },
 }

@@ -311,7 +311,9 @@ NS.UpdateUnitPlates(true)
 local troot, toverlay, tdeb, tbuf = NS.TargetPlateFrames()
 assert(troot and troot.__shown == true, 'target plate shown')
 local t = TSINCE()
-assert(t:find('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, 75.5, 0%)'), 'with a target of target the PAIR is centred: Target plate shifted right by (145 + 6) / 2: ' .. t:sub(1,300))
+local function SHIFTED(tr) return tonumber(tr:match('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, ([%-%d%.e]+), 0%)')) end
+local shift1 = (NS.TotPlate.Width() + 6) / 2
+assert(SHIFTED(t) and math.abs(SHIFTED(t) - shift1) < 0.01, 'with a target of target the PAIR is centred: Target plate shifted right by (ToT width + 6) / 2 = ' .. shift1 .. ': ' .. t:sub(1,300))
 assert(t:find('SetText(Boar)', 1, true) and t:find('SetText(24)', 1, true), 'target name + level')
 assert(t:find('SetPortraitTexture(', 1, true) and t:find(',target)', 1, true), 'target portrait')
 assert(t:find('SetFlowLayoutGrowthDirection(0, 1)', 1, true), 'mirrored plate: aura rows grow LEFT')
@@ -330,10 +332,11 @@ MARKTRACE(); NS.UpdateUnitPlates(true)
 assert(TSINCE():find('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, 0, 0%)'), 'alone: centred without a shift: ' .. TSINCE():sub(1,300))
 assert(toot.__shown == false)
 WORLD.units.targettarget = savedTT
--- a wider gap / bigger ToT scale moves the Target plate further: (145 * 2 + 20) / 2 = 155
+-- a wider gap / bigger ToT scale moves the Target plate further: (ToT width * 2 + 20) / 2
 NS.Cfg('totplate').pos.x = -20; NS.Cfg('totplate').scale = 2
 MARKTRACE(); NS.UpdateUnitPlates(true)
-assert(TSINCE():find('SetPoint%(CENTER, NamePlate_nameplate1#%d+, CENTER, 155, 0%)'), 'shift follows the ToT scale and gap: ' .. TSINCE():sub(1,300))
+local shift2 = (NS.TotPlate.Width() + 20) / 2
+assert(shift2 > shift1 and SHIFTED(TSINCE()) and math.abs(SHIFTED(TSINCE()) - shift2) < 0.01, 'shift follows the ToT scale and gap: ' .. TSINCE():sub(1,300))
 NS.Cfg('totplate').pos.x = -6; NS.Cfg('totplate').scale = 1; NS.UpdateUnitPlates(true)
 -- target plate disabled: ToT falls back to the engine plate, the engine plate comes back
 NS.Cfg('targetplate').enabled = false
@@ -405,9 +408,10 @@ assert(r1 and r1.__shown == false, 'the target plate is left to the Target plate
 local t = TSINCE()
 assert(t:find('SetText(Goblin)', 1, true) and t:find('SetText(12)', 1, true), 'name + level written')
 assert(t:find('SetSize(110, 14.8)', 1, true), 'plate height = textTop 2 + pip 12.8: ' .. t:sub(1, 300))
-assert(t:find('SetPoint(CENTER, anonFrame#%d+, TOPRIGHT, %-6.4, %-8.4)') or t:find('TOPRIGHT, -6.4, -8.4)', 1, true), 'pip top level with the letters')
+assert(t:find('SetPoint(RIGHT, ', 1, true) and t:find('TOPRIGHT, 0, -8.4)', 1, true), 'level pip right-aligned, top level with the letters')
+assert(t:find('SetSize(25.6, 12.8)', 1, true), 'the level pip is a 2:1 rectangle, 12.8 high')
 assert(t:find('TOPLEFT, anonFrame#%d+, TOPLEFT, 0, %-10.8') or t:find('TOPLEFT, 0, -10.8)', 1, true), 'bar bottom level with the pip bottom: ' .. t:sub(1, 900))
-assert(t:find('SetSize(94.2, 4)', 1, true), 'the minimal plate bar ends before the pip (110 - 12.8 - 3): ' .. t:sub(1, 600))
+assert(t:find('SetSize(81.4, 4)', 1, true), 'the minimal plate bar ends before the pip (110 - 25.6 - 3): ' .. t:sub(1, 600))
 assert(t:find('SetPoint%(CENTER, NamePlate_nameplate2#%d+, CENTER, 0, 0%)'), 'anchored to the engine plate centre')
 assert(t:find('nameplate2.UnitFrame#%d+:SetAlpha%(0%)'), 'engine plate hidden')
 assert(not t:find('nameplate1.UnitFrame#%d+:SetAlpha%(0%)') or true)
@@ -526,7 +530,7 @@ assert(r3 ~= 0.5, 'untapped unit keeps its normal colour')
 WORLD.units.nameplate3.tapped = SECRET
 NS.OnOtherPlateEvent('UNIT_FLAGS', 'nameplate3')
 WORLD.units.nameplate3.tapped = false
--- bar width: the minimal plate's bar ends before the pip (110 - 12.8 - 3 = 94.2)
+-- bar width: the minimal plate's bar ends before the pip (110 - 25.6 - 3 = 81.4)
 """
 ORDER += ['plates_tapped_grey_and_bar_width']
 
@@ -734,23 +738,27 @@ assert(FRAME_E().active and PLATE_E().active, 'both bars show the cast')
 assert(FRAME_E().mode == 'times' and PLATE_E().mode == 'times', 'no Duration API: start/end times')
 assert(t:find('SetMinMaxValues(1000, 3000)', 1, true) and t:find('SetText(Fireball)', 1, true), 'times + name: ' .. t:sub(1, 400))
 assert(t:find('SetTextColor(1, 1, 1)', 1, true) or true)
--- plate: no buffs -> right under the name: nameGap 2 + name 12 + gap 3 = 17 below the power bar
-assert(t:find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-17%)'), 'plate bar under the name: ' .. t)
+-- plate: no buffs -> right under the name, measured fill to fill: power border + nameGap + name row (font + 2) + plateGap + cast border
+local PADY = NS.Style.BAR.padY
+local PL = NS.Style.PLATE
+local noBuffs = PADY + PL.nameGap + (PL.nameFont + 2) + NS.Style.CAST.plateGap + PADY
+assert(t:find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-' .. noBuffs .. '%)'), 'plate bar under the name (' .. noBuffs .. '): ' .. t)
 assert(PLATE_E().where:find('no buffs'), PLATE_E().where)
--- buffs appear: the bar moves under the buff row (+ buffGap 3 + auraSize 18 = 38)
+-- buffs appear: the bar moves under the buff row (+ buffGap + auraSize further)
 BUFFS = true
 MARKTRACE(); CASTEV('UNIT_AURA')
-assert(TSINCE():find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-38%)'), 'under the buff row: ' .. TSINCE())
+assert(TSINCE():find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-' .. (noBuffs + PL.buffGap + PL.auraSize) .. '%)'), 'under the buff row: ' .. TSINCE())
 assert(PLATE_E().where:find('buff row'))
--- frame bar: under the health bar, below the name (gap 3 + name 14 = 17)
+-- frame bar: under the health bar, below the name (border 5 + gap 3 + border 5 + name 14 = 27), fill as long as the health fill
+local frameDy = PADY + 3 + PADY + 14
 MARKTRACE(); NS.Refresh()
 local fb = NS.blocks.target.castbar
 assert(fb, 'frame cast bar built')
-assert(TSINCE():find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-17%)') and TSINCE():find('SetPoint%(TOPRIGHT, [%w_]+#%d+, BOTTOMRIGHT, 0, %-17%)'),
+assert(TSINCE():find('SetPoint%(TOPLEFT, [%w_]+#%d+, BOTTOMLEFT, 0, %-' .. frameDy .. '%)') and TSINCE():find('SetPoint%(TOPRIGHT, [%w_]+#%d+, BOTTOMRIGHT, 0, %-' .. frameDy .. '%)'),
     'frame bar under the name, as long as the health bar')
 NS.Cfg('target').showName = false
 MARKTRACE(); NS.Refresh()
-assert(TSINCE():find('BOTTOMLEFT, 0, %-3%)'), 'no name: right under the health bar')
+assert(TSINCE():find('BOTTOMLEFT, 0, %-' .. (PADY + 3 + PADY) .. '%)'), 'no name: right under the health bar (borders + gap)')
 NS.Cfg('target').showName = true; NS.Refresh()
 -- stop
 CASTING = false
@@ -821,7 +829,7 @@ assert(t:find('SetAtlas(nameplates-icon-elite-silver)', 1, true), 'silver atlas 
 local b = NS.blocks.target
 assert(b.elite and b.elite.__shown == true and b.elite.icon.__shown == true, 'target frame pip shown')
 -- target frame: centred on the outer end of the health bar (mirrored by default = RIGHT)
-assert(t:find('SetPoint%(CENTER, [%w_.]+#%d+, RIGHT, 0, 0%)'), 'frame pip at the health bar end')
+assert(t:find('SetPoint%(CENTER, [%w_.]+#%d+, RIGHT, ' .. NS.Style.BAR.padX .. ', 0%)'), 'frame pip at the outer end of the health bar border')
 local _, m = NS.OtherPlateFrames('nameplate2')
 assert(m.elite.__shown == true and m.elite.kind == 'silver', 'other plate pip shown')
 -- not elite / plain rare / secret: hidden
@@ -838,7 +846,7 @@ assert(b.elite.__shown == true and b.elite.icon.__shown == false and NS.Widgets.
 -- supplied artwork file wins
 NS.Style.ELITE.gold.file = 'EliteGold'; NS.Widgets.ResetEliteSource(); b.elite.kind = nil
 MARKTRACE(); NS.UpdateInfo(b)
-assert(TSINCE():find('Textures\\\\EliteGold)', 1, true) and b.elite.icon.__shown == true, 'file artwork: ' .. TSINCE())
+assert(TSINCE():find('Textures2\\\\EliteGold)', 1, true) and b.elite.icon.__shown == true, 'file artwork: ' .. TSINCE())
 NS.Style.ELITE.gold.file = nil; NS.Widgets.ResetEliteSource()
 SLASH('elite')
 -- no target: hidden
@@ -878,13 +886,14 @@ NS.Refresh(); NS.UpdateUnitPlates(true); NS.OnOtherPlateEvent('NAME_PLATE_UNIT_A
 assert(NS.Style.PLATE.solidAlpha == 1 and NS.Style.PLATE.backdropColor == nil, 'solid style, no backdrop style left')
 local t = table.concat(TRACE, '\\n')
 local function count(pat) local n = 0 for _ in t:gmatch(pat) do n = n + 1 end return n end
--- bar backgrounds: Target plate (health + power) and ToT plate (health + power) are solid black; the generic plate's
--- bar and the unit frames keep the default translucent one
-assert(count('SetColorTexture%(0, 0, 0, 1%)') >= 4, 'solid bar backgrounds: ' .. count('SetColorTexture%(0, 0, 0, 1%)'))
-assert(count('SetColorTexture%(0, 0, 0, 0%.6%)') >= 1, 'other bars keep 0.6')
--- the cast bar background on the Target plate is opaque
+-- 2.21.0: every bar background is fully opaque. Bordered bars (frames, Target / ToT plates, cast bars) tint their
+-- background 9-slice black with alpha 1; the borderless minimal plate bar has a solid black rectangle. Nothing is 0.6.
+assert(count('SetVertexColor%(0, 0, 0, 1%)') >= 4 * 9, 'solid 9-slice backgrounds: ' .. count('SetVertexColor%(0, 0, 0, 1%)'))
+assert(count('SetColorTexture%(0, 0, 0, 1%)') >= 1, 'the borderless minimal plate bar is solid')
+assert(count('SetColorTexture%(0, 0, 0, 0%.6%)') == 0, 'no translucent bar background is left')
+-- the cast bar on the Target plate uses the Border1 artwork
 local e; for _, x in ipairs(NS.CastBarEntries) do if x.label == 'Target plate' then e = x end end
-assert(e and e.bar.bgAlpha == 1, 'plate cast bar bg opaque')
+assert(e and e.bar.border == 1 and e.bar.bgSlices and e.bar.borderSlices, 'plate cast bar: Border1 artwork')
 -- aura icons: a solid backing + full opacity when the set says solid; nothing extra otherwise
 MARKTRACE()
 local btn = CreateFrame('Button', nil, UIParent); btn._crNativeSize = 18
@@ -898,6 +907,354 @@ assert(not TSINCE():find('SetColorTexture(0, 0, 0, 1)', 1, true), 'non-solid set
 """
 ORDER += ['plates_solid']
 
+SCEN['textures_preview'] = """
+assert(NS.ToggleTexturePreview() == true, 'first toggle shows the preview')
+local f = CenterResourcesTexturePreview
+assert(f, 'preview frame is a global')
+assert(NS.ToggleTexturePreview() == false, 'second toggle hides it')
+local lines = NS.DescribeTextures()
+assert(#lines >= 3 + 16, 'one line per file: ' .. #lines)
+SLASH('textures'); SLASH('textures'); SLASH('textures list')
+assert(NS.TEX:find('Textures2', 1, true), 'texture folder is Textures2')
+for _, g in pairs(NS.Style.FILES) do for _, file in ipairs(g) do assert(type(file) == 'string') end end
+assert(NS.Style.BAR.xs[2] == 9 and NS.Style.BAR.ys[3] == 27 and NS.Style.PORTRAIT.points.S[2] == 118, 'constants')
+-- every file name the style tables use is in FILES (so /cr textures can check it), and nothing in FILES is unused
+local known = {}
+for _, g in pairs(NS.Style.FILES) do for _, f in ipairs(g) do known[f] = false end end
+local function Use(name) assert(known[name] ~= nil, 'file used but not listed in Style.FILES: ' .. tostring(name)); known[name] = true end
+local PO, LP, BA = NS.Style.PORTRAIT, NS.Style.LEVELPIP, NS.Style.BAR
+for _, k in ipairs({ 'ring', 'mask', 'background', 'glow1', 'glow2' }) do Use(PO[k]) end
+Use(LP.border); Use(LP.background); Use(BA.fill)
+for _, set in pairs(BA.sets) do for _, k in ipairs({ 'background', 'glow1', 'glow2', 'border' }) do Use(set[k]) end end
+for name, used in pairs(known) do assert(used, 'file listed but never used: ' .. name) end
+"""
+ORDER += ['textures_preview']
+
+SCEN['bars_artwork'] = """
+local B, W = NS.Style.BAR, NS.Widgets
+local b = NS.blocks.player
+-- every frame bar is a Border1 bar with 9 background slices and 9 border slices around its fill
+for _, bar in ipairs({ b.health, b.power }) do
+    assert(bar.border == 1 and bar.padX == 9 and bar.padY == 5, 'Border1 bar')
+    local n = 0 for _ in pairs(bar.bgSlices.parts) do n = n + 1 end
+    local m = 0 for _ in pairs(bar.borderSlices.parts) do m = m + 1 end
+    assert(n == 9 and m == 9, 'nine slices each: ' .. n .. ' ' .. m)
+    assert(bar.borderFrame, 'border frame exists')
+end
+MARKTRACE(); W.SetBarLevel(b.health, 9)
+assert(TSINCE():find('SetFrameLevel(9)', 1, true) and TSINCE():find('SetFrameLevel(10)', 1, true), 'SetBarLevel puts the border frame one level above: ' .. TSINCE())
+W.SetBarLevel(b.health, 6)      -- back to the real level (the stub's root is level 5, bars are root + 1)
+-- the fill: the status bar's own texture is ALWAYS flat; the smooth style is Bar.tga drawn on top, cropped to its middle-centre
+-- slice, anchored to the fill region, and tinted like the fill
+assert(math.abs(B.crop[1] - 9/256) < 1e-9 and math.abs(B.crop[2] - 247/256) < 1e-9 and math.abs(B.crop[3] - 5/32) < 1e-9 and math.abs(B.crop[4] - 27/32) < 1e-9)
+NS.DB.general.barStyle = 'smooth'
+MARKTRACE(); NS.Refresh()
+local sm = TSINCE()
+for line in sm:gmatch('[^\\n]+') do
+    if line:find('SetStatusBarTexture', 1, true) then assert(not line:find('Textures2', 1, true), 'the status bar texture is never the artwork: ' .. line) end
+end
+for _, bar in ipairs({ b.health, b.power, NS.blocks.target.health }) do
+    local art = bar.fillArt
+    assert(art and art.__shown == true, 'smooth style: the Bar.tga art is shown on every bar')
+    local tc = art.__tc
+    assert(tc and math.abs(tc[1] - 9/256) < 1e-9 and math.abs(tc[2] - 247/256) < 1e-9 and math.abs(tc[3] - 5/32) < 1e-9 and math.abs(tc[4] - 27/32) < 1e-9, 'art cropped to the middle-centre slice')
+end
+assert(TSINCE():find('SetAllPoints', 1, true), 'the art is anchored to the fill region')
+-- it takes the fill's colour, now and later
+b.health:SetStatusBarColor(0.2, 0.4, 0.6)
+local vc = b.health.fillArt.__vc
+assert(vc and vc[1] == 0.2 and vc[2] == 0.4 and vc[3] == 0.6 and vc[4] == 1, 'art follows SetStatusBarColor')
+local late = W.MakeBar(UIParent, 1)
+late:SetStatusBarColor(0.9, 0.1, 0.1); W.SetBarTexture(late, W.BarPath())
+assert(late.fillArt.__vc[1] == 0.9 and late.fillArt.__vc[2] == 0.1, 'a bar coloured BEFORE its art exists gets the colour')
+-- flat style: no art at all
+NS.DB.general.barStyle = 'flat'; MARKTRACE(); NS.Refresh()
+assert(b.health.fillArt.__shown == false and b.power.fillArt.__shown == false, 'flat style hides the art')
+NS.DB.general.barStyle = 'smooth'; NS.Refresh()
+assert(b.health.fillArt.__shown == true, 'smooth style shows it again')
+-- geometry: the bars sit padX outside gap outside the portrait canvas; the player is not mirrored (health on the left)
+local D = NS.Cfg('player').portraitSize
+local canvas, gap, margin = W.PortraitMetrics(D)
+local PP = NS.Style.PORTRAIT
+assert(math.abs(canvas - D * 128 / 112) < 1e-9 and math.abs(gap - math.max(PP.minGap, PP.gap * canvas / 128)) < 1e-9, 'metrics')
+local off = margin + gap + 9
+local tr = TSINCE()
+local x = tonumber(tr:match('SetPoint%(RIGHT, [%w_.]+#%d+, LEFT, ([%-%d%.]+), 0%)'))
+local y = tonumber(tr:match('SetPoint%(LEFT, [%w_.]+#%d+, RIGHT, ([%-%d%.]+), 0%)'))
+assert(x and math.abs(x + off) < 0.01 and y and math.abs(y - off) < 0.01, 'bar offsets +-' .. off .. ': ' .. tostring(x) .. ' ' .. tostring(y))
+assert(math.abs(NS.BarReach(NS.Cfg('player')) - (off + 190 + 9)) < 1e-9, 'reach')
+-- a tiny portrait never goes below the minimum gap (Style.PORTRAIT.minGap)
+local c2, g2 = W.PortraitMetrics(4)
+assert(math.abs(g2 - math.max(PP.minGap, PP.gap * c2 / 128)) < 1e-9 and g2 >= PP.minGap, 'gap never below minGap: ' .. g2)
+-- the 9-slice: fixed corners, centre = the rectangle
+MARKTRACE()
+local host = CreateFrame('Frame', nil, UIParent)
+local n9 = W.NineSlice(host, 'BACKGROUND', 0, 'x')
+W.PlaceNineSlice(n9, host, 9, 5)
+local t9 = TSINCE()
+assert(t9:find('SetSize(9, 5)', 1, true) and t9:find('SetHeight(5)', 1, true) and t9:find('SetWidth(9)', 1, true), '9-slice sizes')
+local u1, v1 = t9:match('SetTexCoord%(0, ([%d%.]+), 0, ([%d%.]+)%)')
+assert(u1 and math.abs(tonumber(u1) - 9/256) < 0.01 and math.abs(tonumber(v1) - 5/32) < 0.01, 'top-left slice texcoords: ' .. t9:sub(1, 300))
+SLASH('bars')
+"""
+ORDER += ['bars_artwork']
+
+SCEN['portrait_layers'] = """
+local W, P = NS.Widgets, NS.Style.PORTRAIT
+local b = NS.blocks.player
+local parts = b.portraitParts
+assert(parts and parts.bg and parts.portrait and parts.mask and parts.ring, 'portrait layers')
+assert(b.portrait == parts.portrait and b.ring == parts.ring and b.portraitMask == parts.mask, 'old field names still point at the layers')
+assert(b.solid == nil and b.disk == nil and b.border == nil, 'the old disc / backdrop / border layers are gone')
+MARKTRACE(); NS.Refresh()
+local t = TSINCE()
+local D = NS.Cfg('player').portraitSize
+local canvas = D * 128 / 112
+local inner = canvas * (128 - 22) / 128
+local function Has(v) return t:find('SetSize(' .. string.format('%.2f', v), 1, true) end
+assert(Has(canvas), 'bg / mask / ring are the 128 canvas scaled so the ring is D: ' .. canvas)
+assert(Has(inner), 'the portrait image covers the mask circle: ' .. inner)
+-- the ring option still hides the ring only
+NS.DB.general.showRing = false; MARKTRACE(); NS.Refresh()
+assert(b.ring.__shown == false and b.portrait.__shown ~= false, 'ring off: ring hidden, portrait stays')
+NS.DB.general.showRing = true; NS.Refresh()
+assert(b.ring.__shown ~= false, 'ring back on')
+"""
+ORDER += ['portrait_layers']
+
+SCEN['pips_docking'] = """
+local W, S = NS.Widgets, NS.Style
+local function near(a, b) return math.abs(a - b) < 1e-9 end
+-- does the trace contain `<prefix>x, y)` with x, y within 0.01 of the wanted numbers?
+local function HasPair(tr, prefix, wx, wy)
+    for x, y in tr:gmatch(prefix .. '([%-%d%.]+), ([%-%d%.]+)%)') do
+        if math.abs(tonumber(x) - wx) < 0.01 and math.abs(tonumber(y) - wy) < 0.01 then return true end
+    end
+    return false
+end
+-- a 100 px portrait canvas, a 20 px round pip docked NE: the pip's own SW point sits on the portrait's NE point
+local x, y = W.DockRound('NE', 100, 20)
+assert(near(x, 38 * 100 / 128 + 38 * 20 / 128) and near(y, x), 'NE docking: ' .. x .. ',' .. y)
+local x2, y2 = W.DockRound('N', 100, 20)
+assert(near(x2, 0) and near(y2, 54 * 100 / 128 + 54 * 20 / 128), 'N docking: ' .. y2)
+local sx, sy = W.DockPoint('S', 128)
+assert(near(sx, 0) and near(sy, -54), 'south point of a full-size portrait is 54 below the centre')
+-- slot table and opposites
+local P = S.PORTRAIT
+assert(P.slots.pvp == 'NE' and P.slots.combat == 'NW' and P.slots.leader == 'SW' and P.slots.resting == 'SE'
+   and P.slots.happiness == 'SE' and P.slots.marker == 'N' and P.slots.level == 'S')
+for k, v in pairs(P.opposite) do assert(P.opposite[v] == k, 'opposites pair up: ' .. k) end
+-- the player frame: every pip is placed from its own docked point
+local b = NS.blocks.player
+local D = NS.Cfg('player').portraitSize
+local canvas = W.PortraitMetrics(D)
+local B = math.max(24, math.max(10, D * 0.26) * 1.5)
+MARKTRACE(); NS.Refresh()
+local t = TSINCE()
+-- level pip: 2:1, B * 0.6 high; its TOP edge on the portrait's south point (54 canvas-units below the centre)
+local h = B * 0.6
+assert(HasPair(t, 'SetSize%(', h * 2, h), 'level pip is 2:1 and ' .. h .. ' high')
+local down = tonumber(t:match('SetPoint%(TOP, [%w_.]+#%d+, CENTER, 0, ([%-%d%.]+)%)'))
+assert(down and math.abs(down + 54 * canvas / 128) < 0.01, 'level pip hangs from the south point: ' .. tostring(down))
+-- the raid marker: its BOTTOM on the north point; "zZz": its TOPLEFT on the south-east point
+local up = tonumber(t:match('SetPoint%(BOTTOM, [%w_.]+#%d+, CENTER, 0, ([%d%.]+)%)'))
+assert(up and math.abs(up - 54 * canvas / 128) < 0.01, 'marker sits on the north point: ' .. tostring(up))
+local zx, zy = t:match('SetPoint%(TOPLEFT, [%w_.]+#%d+, CENTER, ([%d%.]+), ([%-%d%.]+)%)')
+assert(zx and math.abs(tonumber(zx) - 38 * canvas / 128) < 0.01 and math.abs(tonumber(zy) + 38 * canvas / 128) < 0.01, 'zZz on the SE point')
+-- round pips: the PvP pip (NE): centre = the portrait's NE point pushed out by the pip's own radius point
+local PIPS = S.PIP
+assert(near(PIPS.ringRatio, 112 / 128), 'ringRatio is the artwork geometry (112 / 128), not a size setting')
+local iconSize = B * PIPS.iconRatio
+local pc = W.RoundPipCanvasFor(iconSize)
+assert(near(pc * PIPS.ringRatio, iconSize * PIPS.ringOverIcon), 'the ring outer diameter is the icon size x ringOverIcon')
+assert(PIPS.ringOverIcon > 1 and pc * PIPS.ringRatio > iconSize, 'the pip border + background are larger than the icon')
+-- raising the icon ratio enlarges the border + background with it (the bug in 2.21.0: they did not follow)
+local before = W.RoundPipCanvasFor(B * 0.7)
+assert(pc > before, 'a bigger icon gives a bigger ring: ' .. pc .. ' vs ' .. before)
+-- elite pip: the placed icon is base x iconRatio x iconScale and the ring is ringOverIcon x that
+local ebase = 12.8
+local ec = W.ElitePipCanvas(ebase)
+assert(near(ec * PIPS.ringRatio, ebase * PIPS.iconRatio * S.ELITE.iconScale * PIPS.ringOverIcon), 'elite ring follows its icon')
+local dx = W.DockRound('NE', canvas, pc)
+assert(HasPair(t, 'CENTER, ', dx, dx), 'PvP pip at the NE docking point: ' .. dx)
+-- the pet's happiness pip shares the SE slot with the resting text (a pet never rests)
+local pb = NS.blocks.pet
+assert(pb.happyPip and pb.levelBG.border, 'pet pips exist')
+"""
+ORDER += ['pips_docking']
+
+SCEN['glow_levels'] = """
+local b = NS.blocks.player
+NS.DB.general.locked = true
+local function RUN(dt) local f = b.glowFrame; local fn = f.__scripts and f.__scripts.OnUpdate; if fn then fn(f, dt) end return fn ~= nil end
+-- what is actually drawn: 0 when hidden, else the alpha of the colour call (glow textures are Show / Hide + colour alpha)
+local function SEEN(t) if t.__shown == false then return 0 end return (t.__vc and t.__vc[4]) or 1 end
+local function ALPHA(level) return SEEN(level == 1 and b.portraitParts.glow1 or b.portraitParts.glow2) end
+local function SLICE(level) return SEEN(b[level == 1 and 'health' or 'power'][level == 1 and 'glow1Slices' or 'glow2Slices'].parts.T2) end
+-- the artwork exists on the player frame only
+assert(b.portraitParts.glow1 and b.portraitParts.glow2 and b.health.glow1Slices and b.power.glow2Slices, 'player glow layers')
+assert(NS.blocks.target.portraitParts.glow1 == nil and NS.blocks.target.health.glow1Slices == nil, 'no glow layers on other frames')
+local g1, g2 = b.portraitParts.glow1, b.portraitParts.glow2
+-- REGRESSION (2.21.0 first build: the combat glow was always on): right after creation NOTHING of either glow level is drawn
+assert(ALPHA(1) == 0 and ALPHA(2) == 0 and SLICE(1) == 0 and SLICE(2) == 0, 'glow hidden at creation')
+for _, bar in ipairs({ b.health, b.power }) do
+    for _, key in ipairs({ 'glow1Slices', 'glow2Slices' }) do
+        for name, t in pairs(bar[key].parts) do assert(t.__shown == false, 'slice ' .. name .. ' hidden at creation') end
+    end
+end
+-- nothing: both levels target 0
+WORLD.units.player.combat = false; WORLD.threat = nil
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[1] == 0 and b.glowA[2] == 0 and (ALPHA(1) or 0) == 0 and (ALPHA(2) or 0) == 0, 'no glow when idle')
+local c, t, r = NS.Logic.GlowState(true)
+assert(c == 0 and t == 0 and r == nil, 'GlowState idle')
+-- combat alone: level 1 (red) only
+WORLD.units.player.combat = true
+NS.UpdateGlow(b)
+assert(RUN(0.05), 'a fade is running'); assert(b.glowA[1] > 0 and b.glowA[1] < 1, 'level 1 fades in over GLOW.fade: ' .. b.glowA[1])
+RUN(1)
+assert(b.glowA[1] == 1 and ALPHA(1) == 1 and SLICE(1) == 1, 'combat: Glow1 shows on the portrait and the bars')
+assert(b.glowA[2] == 0 and (ALPHA(2) or 0) == 0, 'combat alone: Glow2 stays off')
+assert(RUN(1) == false, 'settled: the OnUpdate script is removed')
+-- threat joins: BOTH levels show, level 2 in the threat colour
+WORLD.threat = 2
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[1] == 1 and b.glowA[2] == 1 and ALPHA(1) == 1 and ALPHA(2) == 1 and SLICE(2) == 1, 'combat + threat: both levels')
+local c2, t2, r2, g2c, b2 = NS.Logic.GlowState(true)
+assert(c2 == 1 and t2 == 1 and math.abs(r2 - 0.2) < 1e-9, 'GlowState both')
+assert(math.abs(b.glowR - 0.2) < 1e-9, 'Glow2 took the status colour (snapped while invisible)')
+-- threat colour changes while visible: blends, does not jump
+WORLD.threat = 3
+NS.UpdateGlow(b); RUN(0.01)
+assert(b.glowR > 0.2 and b.glowR < 0.3, 'colour blends while visible: ' .. b.glowR)
+RUN(1); assert(math.abs(b.glowR - 0.3) < 1e-9)
+-- a colour change must never undo a fade (the alpha lives in the colour call): fade level 2 out, re-fade in mid-way, change colour
+WORLD.threat = nil; NS.UpdateGlow(b); RUN(1)
+WORLD.threat = 1; NS.UpdateGlow(b); RUN(0.05)
+local mid = b.glowA[2]
+assert(mid > 0 and mid < 1 and math.abs(ALPHA(2) - mid) < 1e-9, 'mid fade is drawn at its alpha: ' .. mid .. ' vs ' .. ALPHA(2))
+WORLD.threat = 3; NS.UpdateGlow(b); RUN(0.01)
+assert(b.glowA[2] > mid and b.glowA[2] < 1 and math.abs(ALPHA(2) - b.glowA[2]) < 1e-9, 'colour change keeps the fade: ' .. ALPHA(2))
+RUN(1)
+-- threat ends, combat stays: Glow2 fades out in its last colour, Glow1 unaffected
+WORLD.threat = nil
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[2] == 0 and b.glowA[1] == 1 and math.abs(b.glowR - 0.3) < 1e-9, 'threat off, combat on')
+-- combat ends
+WORLD.units.player.combat = false
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[1] == 0 and ALPHA(1) == 0 and SLICE(1) == 0, 'all off')
+-- threat while NOT in combat still shows level 2 only
+WORLD.threat = 1
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[1] == 0 and b.glowA[2] == 1, 'threat alone')
+-- the unlocked preview shows no glow; unreadable (secret) threat is no threat
+NS.DB.general.locked = false
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[1] == 0 and b.glowA[2] == 0, 'unlocked: no glow')
+NS.DB.general.locked = true
+WORLD.threat = SECRET; WORLD.units.player.combat = SECRET
+NS.UpdateGlow(b); RUN(1)
+assert(b.glowA[1] == 0 and b.glowA[2] == 0, 'secret values: no glow, no error')
+WORLD.threat = nil; WORLD.units.player.combat = false
+-- other frames are left alone
+NS.UpdateGlow(NS.blocks.target)
+"""
+ORDER += ['glow_levels']
+
+SCEN['predict_overlays'] = """
+local b = NS.blocks.player
+local p = b.predict
+assert(p and p.clip and p.heal and p.shield and p.textFrame, 'player has the heal / shield overlays')
+-- draw order: the overlays are ABOVE the health bar and its border frame, the health text above the overlays
+local health, border = b.health.__level, b.health.borderFrame.__level
+assert(p.heal.__level == p.shield.__level and p.heal.__level > border and p.heal.__level > health, 'overlays above the border frame: ' .. tostring(p.heal.__level) .. ' vs ' .. tostring(border))
+assert(p.textFrame.__level > p.heal.__level, 'health text above the overlays')
+-- the overlays are laid out before ANY of the portrait / pip code
+MARKTRACE(); NS.Refresh()
+local t = TSINCE()
+local iClip = t:find(p.clip.__name .. ':SetAllPoints', 1, true)
+local iPortrait = t:find('PortraitRing', 1, true) or t:find(b.portraitParts.ring.__name .. ':ClearAllPoints', 1, true)
+assert(iClip and iPortrait and iClip < iPortrait, 'LayoutPredict runs before the portrait layout')
+-- ... and an error in the portrait / pip part must neither stop LayoutBlock nor skip the overlays
+local savedParts, savedCount, savedLast = b.portraitParts, NS.errorCount, NS.lastError
+b.portraitParts = nil
+MARKTRACE()
+local ok, err = pcall(NS.LayoutBlock, b)
+assert(ok, 'LayoutBlock does not raise: ' .. tostring(err))
+assert(TSINCE():find(p.clip.__name .. ':SetAllPoints', 1, true), 'overlays laid out although the portrait part failed')
+assert((NS.errorCount or 0) == (savedCount or 0) + 1, 'the portrait error was recorded for /cr errors')
+b.portraitParts = savedParts; NS.errorCount, NS.lastError = savedCount, savedLast
+SLASH('predict')
+-- /cr predict test: fixed values are written and held (real updates are ignored) until the timer ends
+local tb = NS.blocks.target
+WORLD.units.target = { exists=true, name='Boar', level=24, canAttack=true, health=60, healthMax=90 }
+MARKTRACE(); SLASH('predict test 5')
+local tt = TSINCE()
+assert(tt:find('SetValue(20)', 1, true) and tt:find('SetValue(10)', 1, true), 'test values written: ' .. tt:sub(1, 300))
+assert(b.predict.testing and tb.predict.testing, 'test flag set on both frames')
+MARKTRACE(); NS.UpdatePrediction(b)
+assert(not TSINCE():find('SetValue', 1, true), 'real updates are ignored while the test runs')
+FLUSH_TIMERS()
+assert(not b.predict.testing and not tb.predict.testing, 'test flag cleared by the timer')
+MARKTRACE(); NS.UpdatePrediction(b)
+assert(TSINCE():find('SetValue', 1, true), 'real updates resume after the test')
+-- 2.21.5: the overlay holder must never clip (it hid both overlays in game), and a mistyped option is reported
+for _, unit in ipairs({'player', 'target'}) do
+    assert(not NS.blocks[unit].predict.clip:GetClipsChildren(), unit .. ': the overlay holder does not clip')
+end
+MARKTRACE(); SLASH('predict test4')
+assert(TSINCE():find('unknown /cr predict option', 1, true), 'unknown option is reported')
+SLASH('predict')
+"""
+ORDER += ['predict_overlays']
+
+
+SCEN['combat_text'] = r"""
+local cv = { floatingCombatTextCombatDamage = "1", floatingCombatTextCombatDamage_v2 = "1", floatingCombatTextCombatHealing_v2 = "0" }
+C_CVar = { GetCVar = function(n) return cv[n] end,
+           SetCVar = function(n, v) assert(cv[n] ~= nil, 'wrote a CVar that does not exist: ' .. n); cv[n] = v end }
+local ev
+for _, f in ipairs(ALL) do if f ~= nil and f.__scripts and f.__scripts.OnEvent and not f.__isMain then
+    f.__scripts.OnEvent(f, "PLAYER_LOGIN") end end
+for _, f in ipairs(ALL) do
+    if f.__scripts and f.__scripts.OnEvent and not f.__isMain then
+        MARKTRACE(); f.__scripts.OnEvent(f, "PLAYER_REGEN_ENABLED")
+    end
+end
+assert(cv.floatingCombatTextCombatDamage == "0" and cv.floatingCombatTextCombatDamage_v2 == "0", 'engine numbers off')
+assert(NS.DB.fctCVars.floatingCombatTextCombatDamage == "1", 'original remembered')
+
+local F = NS.Logic.CombatText
+local has, text, color, size = F("WOUND", "CRITICAL", 50, 4)
+assert(has and text == 50 and size == NS.Style.FCT.critSize and color == NS.Style.FCT.schools[4])
+has, text, color, size = F("WOUND", SECRET, SECRET, SECRET)
+assert(has and rawequal(text, SECRET) and size == NS.Style.FCT.size and color == NS.Style.FCT.colors.damage, 'secret hit')
+has, text, color = F("HEAL", "", SECRET, 2)
+assert(has and color == NS.Style.FCT.colors.heal, 'secret heal')
+has, text = F(SECRET, SECRET, SECRET, SECRET); assert(has and rawequal(text, SECRET), 'secret event still shows the amount')
+has, text = F("DODGE", "", 0, 1); assert(has and text == "DODGE")
+has, text = F("WOUND", "ABSORB", 0, 1); assert(has and text == "ABSORB")
+assert(F("WOUND", "", 0, 1) == false and F("ENERGIZE", "", 5, 1) == false)
+
+WORLD.units.target = { exists=true, name='Boar', level=20, canAttack=true, reaction=2, health=9, healthMax=9 }
+WORLD.units.targettarget = { exists=true, name='Pet', level=20, health=9, healthMax=9 }
+SET_PLATES({ {'nameplate1'} }); WORLD.targetPlate = 'nameplate1'
+NS.SetPlateForce(true)
+assert(NS.TargetPlate.IsShown() and NS.TotPlate.IsShown(), 'both plates up')
+MARKTRACE()
+assert(NS.TestCombatText() == true, 'test numbers')
+assert(TSINCE():find('SetText(456)', 1, true), 'number written')
+NS.TotPlate.GetRoot().__scripts.OnHide()
+MARKTRACE(); SLASH('fct'); SLASH('fct off')
+assert(cv.floatingCombatTextCombatDamage == "1" and cv.floatingCombatTextCombatDamage_v2 == "1", 'restored')
+assert(cv.floatingCombatTextCombatHealing_v2 == "0", 'a CVar the user had off stays off')
+assert(NS.TestCombatText() == false, 'off: nothing drawn')
+SLASH('fct on'); assert(cv.floatingCombatTextCombatDamage_v2 == "0")
+SLASH('reset'); assert(NS.DB.fctCVars.floatingCombatTextCombatDamage_v2 == "1", 'reset keeps the original')
+NS.SetPlateForce(false); C_CVar = nil
+"""
+ORDER += ['combat_text']
 
 def main():
     toc = [l.strip().replace("\\", "/") for l in open(os.path.join(ADDON_DIR, "CenterResources.toc")) if l.strip() and not l.startswith("#")]

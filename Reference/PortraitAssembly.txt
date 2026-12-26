@@ -1,0 +1,37 @@
+Portrait Assembly
+128x128 TGA images
+PortraitRing.tga
+PortraitMask.tga
+PortraitBackground.tga
+PortraitGlow1.tga
+PortraitGlow2.tga
+Used for portrait display as well as pip display.
+8 connection points for pips
+West: 10, 64
+Northwest: 26, 26
+North: 64, 10
+Northeast: 102, 26
+East: 118, 64
+Southeast: 102, 102
+South: 64, 118
+Southwest: 26, 102
+Center: 64, 64
+
+PortraitRing
+Circular Ring, inset by 8 pixels from the edge on all sides.
+Ring has a 4 pixel width.
+
+PortraitBackground
+Circular, solid fill, inset 10 pixels from the edge on all sides.
+
+PortraitMask
+Portait will display masked by this image.
+Circular, solid fill, inset 11 pixels from the edge on all sides.
+
+PortraitGlow1
+Circular ring, inset 4 pixels from the edge on all sides.
+Used for Glow level 1 around portrait. Pips will have no glow.
+
+PortraitGlow2
+Circular ring, blurred, no inset.
+Used for Glow level 2 around portrait. Pips will have no glow.

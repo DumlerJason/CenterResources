@@ -24,8 +24,8 @@ function ns.RefreshAll()
     for _, unit in ipairs(ns.UNITS) do
         local b = blocks[unit]
         if b then
-            b.health:SetStatusBarTexture(path)
-            b.power:SetStatusBarTexture(path)
+            ns.Widgets.SetBarTexture(b.health, path)
+            ns.Widgets.SetBarTexture(b.power, path)
             ns.Safe(ns.LayoutBlock, b)
             ns.Safe(ns.ApplyLock, b)
             ns.Safe(ns.ApplyBlizzard, unit)
@@ -33,7 +33,9 @@ function ns.RefreshAll()
             ns.UpdateBlock(b)
         end
     end
+    for _, e in ipairs(ns.CastBarEntries) do ns.Widgets.SetBarTexture(e.bar, path) end     -- cast bars follow the bar style too
     ns.Safe(ns.ApplyAuraBars)
+    ns.Safe(ns.ApplyCombatText)
     ns.Safe(ns.UpdateNamePanel)
     ns.Safe(ns.UpdateUnitPlates, true)     -- Target plate, then the Target of Target plate that hangs on it
     ns.UpdateAlpha()

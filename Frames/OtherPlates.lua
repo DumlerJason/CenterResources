@@ -21,7 +21,7 @@ local ADDON, ns = ...
 -- list (a plate whose event we missed, a plate that went behind the camera...).
 local API, Logic = ns.API, ns.Logic
 local U, NP = API.Unit, API.NamePlate
-local T, M, PIP = ns.Style.PLATE, ns.Style.MINI, ns.Style.PIP
+local T, M = ns.Style.PLATE, ns.Style.MINI
 local W = ns.Widgets
 
 local byPlate = {}      -- engine plate frame -> our frame set (a pool: engine plates are reused for other units)
@@ -35,7 +35,8 @@ local state = { ticks = 0 }
 local function Make()
     local m = {}
     local PB = T.pipSize
-    local PC = PB * PIP.size / (PIP.size - 2 * PIP.fitInset)      -- level pip artwork canvas, as in Layout.lua
+    local PW = PB * ns.Style.LEVELPIP.w / ns.Style.LEVELPIP.h     -- the level pip is a 2:1 rectangle, PB high
+    local PC = W.ElitePipCanvas(PB)                               -- the elite pip's artwork canvas (sized from its icon, 2.21.1)
 
     m.root = CreateFrame("Frame", nil, UIParent)
     m.root:SetFrameStrata(T.strata)
@@ -51,32 +52,32 @@ local function Make()
 
     m.name = W.MakeText(m.root, T.nameFont)
     m.name:SetPoint("TOPLEFT", m.root, "TOPLEFT", 0, 0)
-    m.name:SetWidth(M.width - PB - M.pipGap)
+    m.name:SetWidth(M.width - PW - M.pipGap)
     m.name:SetHeight(M.nameH)
     m.name:SetJustifyH("LEFT")
     if m.name.SetWordWrap then m.name:SetWordWrap(false) end
 
     m.bar = W.MakeBar(m.root)
-    m.bar:SetFrameLevel(lvl + 1)
-    m.bar:SetSize(M.width - PB - M.pipGap, M.barH)         -- as wide as the name: it must not run under the pip
+    W.SetBarLevel(m.bar, lvl + 1)
+    m.bar:SetSize(M.width - PW - M.pipGap, M.barH)         -- as wide as the name: it must not run under the pip
     m.bar:SetPoint("TOPLEFT", m.root, "TOPLEFT", 0, -(rootH - M.barH))      -- bottom edge = the pip's bottom edge
     m.bar.text:Hide()
 
     local icons = CreateFrame("Frame", nil, m.root)
     icons:SetAllPoints(m.root)
     icons:SetFrameLevel(lvl + 3)
-    m.pip = W.MakeBadgeBG(icons)
+    m.pip = W.MakeLevelPip(icons)
+    W.SizeLevelPip(m.pip, PB)
     for _, t in ipairs({ m.pip, m.pip.border }) do
         t:ClearAllPoints()
-        t:SetPoint("CENTER", m.root, "TOPRIGHT", -PB / 2, -(M.textTop + PB / 2))
-        t:SetSize(PC, PC)
+        t:SetPoint("RIGHT", m.root, "TOPRIGHT", 0, -(M.textTop + PB / 2))
     end
     m.level = W.MakeText(icons, T.levelFont)
     m.level:SetDrawLayer("OVERLAY", 3)
-    m.level:SetPoint("CENTER", m.root, "TOPRIGHT", -PB / 2, -(M.textTop + PB / 2))
+    m.level:SetPoint("CENTER", m.pip, "CENTER", 0, 0)
     -- elite pip (2.18.0): the same size as the level pip, just to its RIGHT (outside the plate's 110px), same height
     m.elite = W.MakeElitePip(icons)
-    W.PlaceElitePip(m.elite, PC, m.root, "TOPRIGHT", PB / 2 + ns.Style.ELITE.miniGap, -(M.textTop + PB / 2))
+    W.PlaceElitePip(m.elite, PC, m.root, "TOPRIGHT", PC * ns.Style.PIP.ringRatio / 2 + ns.Style.ELITE.miniGap, -(M.textTop + PB / 2))   -- its ring's left edge miniGap right of the level pip
     return m
 end
 
@@ -208,7 +209,7 @@ local function Evaluate(m, force)
     end
 
     local path = W.BarPath()
-    if path ~= m.path then m.bar:SetStatusBarTexture(path); m.path = path end
+    if path ~= m.path then W.SetBarTexture(m.bar, path); m.path = path end
 
     local fresh = not m.shown
     if c.rangeFade then SampleBand(m, fresh or force) else m.band = nil end

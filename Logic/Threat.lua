@@ -3,7 +3,6 @@ local ADDON, ns = ...
 -- Combat / threat glow rules. Decides WHAT the glow should show; Frames/Glow.lua draws it.
 local API, Logic = ns.API, ns.Logic
 local U, Plain = API.Unit, API.Plain
-local GLOW = ns.Style.GLOW
 
 -- Threat colour for status 1..3 (GetThreatStatusColor, with the stock colours as a fallback)
 local THREAT_FALLBACK = { [1] = { 1, 1, 0.47 }, [2] = { 1, 0.6, 0 }, [3] = { 1, 0, 0 } }
@@ -16,21 +15,20 @@ function Logic.ThreatColor(status)
     return c[1], c[2], c[3]
 end
 
--- Glow rules (player frame):
---   UnitThreatSituation("player") = 1/2/3 ............... GetThreatStatusColor(status)
---   status 0 or nil (or unreadable) AND still in combat .. combat red
---   anything else (0/nil and out of combat) .............. no glow
--- Returns alpha (0 or 1) and r, g, b; r, g, b are nil when there is no glow.
+-- Glow rules (player frame), two independent levels:
+--   level 1 (Glow1) .. COMBAT: shown while the player is in combat. Always the combat colour (red).
+--   level 2 (Glow2) .. THREAT: shown while UnitThreatSituation("player") is 1, 2 or 3, in GetThreatStatusColor(status).
+-- Both can show at once. Nothing shows while the frames are unlocked (the preview).
+-- Returns combat (0 / 1), threat (0 / 1), and the threat colour r, g, b (nil when there is no threat glow).
 function Logic.GlowState(locked)
-    local ta, r, g, bl = 0, nil, nil, nil
+    local combat, threat, r, g, bl = 0, 0, nil, nil, nil
     if locked then
         local ok, status = pcall(API.Threat.Situation, "player")
         if ok and Plain(status) and status >= 1 and status <= 3 then
-            ta = 1
+            threat = 1
             r, g, bl = Logic.ThreatColor(status)
-        elseif API.SafeTrue(U.AffectingCombat, "player") then
-            ta, r, g, bl = 1, GLOW.color[1], GLOW.color[2], GLOW.color[3]
         end
+        if API.SafeTrue(U.AffectingCombat, "player") then combat = 1 end
     end
-    return ta, r, g, bl
+    return combat, threat, r, g, bl
 end

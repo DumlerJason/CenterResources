@@ -6,13 +6,15 @@ local ADDON, ns = ...
 local API = ns.API
 
 -- Sizes scale with the portrait size, so smaller frames (pet, focus, target of target) get smaller icons.
-function ns.LayoutAuras(b, L, overlap, D, healthOnLeft)
+function ns.LayoutAuras(b, D, healthOnLeft)
     local a = ns.Cfg(b.unit).auras
+    local PX, PY = ns.Style.BAR.padX, ns.Style.BAR.padY      -- the rows sit above the bar's border, from its portrait-side end
     local size = math.max(8, math.floor(D * a.sizeRatio + 0.5))
 
     -- lock timer font to 50% and counter font to 40% of size
     local timerPx = size * 0.4 --a.timerScale
     local countPx = math.max(7, math.floor(size * 0.4 )) --* a.countScale + 0.5))
+    local auraOffsetFromPortrait = 16
     for name, set in pairs(b.auraSets) do
         local bar = (name == "debuffs") and b.health or b.power
         set.onLeft = ((name == "debuffs") == healthOnLeft)
@@ -22,9 +24,9 @@ function ns.LayoutAuras(b, L, overlap, D, healthOnLeft)
         set.container:ClearAllPoints()
 
         if set.onLeft then
-            set.container:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", -overlap, 3)
+            set.container:SetPoint("BOTTOMRIGHT", bar, "TOPRIGHT", (PX - auraOffsetFromPortrait), PY + 3)
         else
-            set.container:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", overlap, 3)
+            set.container:SetPoint("BOTTOMLEFT", bar, "TOPLEFT", -(PX - auraOffsetFromPortrait), PY + 3)
         end
     end
 end

@@ -27,7 +27,8 @@
         "GenerateClosure",
         "AnchorUtil",
         "GetQuestDifficultyColor",
-        "GetCreatureDifficultyColor"
+        "GetCreatureDifficultyColor",
+        "UISpecialFrames"
     ],
     "Lua.type.weakUnionCheck": true
 }

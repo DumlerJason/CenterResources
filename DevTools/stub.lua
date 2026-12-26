@@ -43,20 +43,27 @@ SER = ser
 local counter, ALLFRAMES = 0, {}
 ALL = ALLFRAMES
 local RET = {
-    GetFrameLevel = function() return 5 end,
+    GetFrameLevel = function(o) return o.__level or 5 end,
     GetAlpha = function(o) return o.__alpha or 1 end,
     GetScale = function() return 1 end,
     GetCenter = function(o) if o.__name:find("^UIParent") then return 640, 360 end return 600, 400 end,
     GetFont = function() return "Fonts\\FRIZQT__.TTF", 12, "" end,
     GetReverseFill = function(o) return o.__rev or false end,
+    GetStatusBarColor = function(o) local c = o.__sbc; if c then return c[1], c[2], c[3], c[4] end return 1, 1, 1, 1 end,
     GetStatusBarTexture = function(o) o.__tex = o.__tex or STUB_NEW("tex", o.__name .. ".fill"); return o.__tex end,
     GetWidth = function() return 100 end, GetHeight = function() return 20 end,
+    GetClipsChildren = function(o) return o.__clips or false end,
     IsShown = function(o) return o.__shown ~= false end,
     IsVisible = function(o) return o.__shown ~= false end,
 }
 local SETS = {
     SetAlpha = function(o, a) o.__alpha = a end,
+    SetFrameLevel = function(o, l) o.__level = l end,
+    SetVertexColor = function(o, r, g, b, a) o.__vc = { r, g, b, a } end,
+    SetTexCoord = function(o, ...) o.__tc = { ... } end,
+    SetStatusBarColor = function(o, r, g, b, a) o.__sbc = { r, g, b, a } end,
     SetReverseFill = function(o, r) o.__rev = r end,
+    SetClipsChildren = function(o, c) o.__clips = c and true or false end,
     Show = function(o) o.__shown = true end, Hide = function(o) o.__shown = false end,
     SetShown = function(o, s) o.__shown = s and true or false end,
 }
@@ -73,6 +80,7 @@ meta.__index = function(o, k)
                 self.__scripts[args[1]] = args[2]
             end
             if SETS[k] then SETS[k](self, ...) end
+            if self.__hooks and self.__hooks[k] then for _, h in ipairs(self.__hooks[k]) do h(self, ...) end end
             local r = RET[k]
             if r then return r(self, ...) end
             if k == "AddAuraGroup" and args[3] and args[3].initializeFrame then
@@ -80,6 +88,7 @@ meta.__index = function(o, k)
                 args[3].initializeFrame(btn)
             end
             if k == "GetThumbTexture" then return STUB_NEW("texture", self.__name .. ".thumb") end
+            if k == "CreateAnimationGroup" or k == "CreateAnimation" then return STUB_NEW("anim", self.__name .. ".anim") end
             if k == "CreateTexture" or k == "CreateFontString" or k == "CreateMaskTexture" then
                 return STUB_NEW(k:sub(7):lower(), self.__name .. "." .. k:sub(7):lower())
             end
@@ -106,6 +115,11 @@ GameFontNormalSmall = STUB_NEW("font", "GameFontNormalSmall")
 function CreateFont(name) local f = STUB_NEW("font", name); _G[name] = f; return f end
 function hooksecurefunc(f, m, fn)
     T("hooksecurefunc(" .. ser(f) .. "," .. tostring(m) .. ")")
+    if type(f) == "table" and f.__dummy and type(m) == "string" and type(fn) == "function" then   -- a widget's own method
+        f.__hooks = f.__hooks or {}
+        f.__hooks[m] = f.__hooks[m] or {}
+        table.insert(f.__hooks[m], fn)
+    end
     if type(f) == "table" and type(m) == "string" and fn then      -- really hook it, like the game does
         local orig = f[m]
         if type(orig) == "function" then

@@ -1,0 +1,53 @@
+I want to add a lightweight, zero-bloat floating combat text feature directly into my existing World of Warcraft: Forever nameplate addon.
+
+### Goal
+1. Disable Blizzard's default 3D world floating combat text numbers so they no longer appear in the game world.
+2. Intercept incoming combat numbers/events for `"target"` and `"targettarget"` and display them as smooth, upward-floating, fading text anchored directly next to my addon's existing **Target** nameplate and **Target-of-Target** nameplate.
+
+---
+
+### Technical Requirements & WoW: Forever Constraints
+
+1. **Client & Build Context:**
+   - Target client: **WoW: Forever** (Interface `16001`). Do **not** gate modern API calls behind `select(4, GetBuildInfo()) >= 100000` (Forever returns `16001`).
+   - Keep everything self-contained inside this addon—no external libraries or heavy frameworks.
+
+2. **Suppressing Blizzard's World Combat Text:**
+   - On `PLAYER_LOGIN` (or initialization), check via `C_CVar.GetCVar` (so missing CVars never throw errors) and set these CVars to `"0"` via `C_CVar.SetCVar` / `SetCVar`:
+     - `floatingCombatTextCombatDamage`
+     - `floatingCombatTextCombatDamage_v2`
+     - `floatingCombatTextCombatHealing`
+     - `floatingCombatTextCombatLogPeriodicSpells`
+     - `floatingCombatTextPetMeleeDamage`
+     - `floatingCombatTextPetSpellDamage`
+   - Optional: provide a simple toggle variable in our addon's config/saved variables (defaulting to enabled) so this feature can be turned on or off cleanly, restoring the CVars if disabled.
+
+3. **Event Interception (`UNIT_COMBAT`):**
+   - Register `UNIT_COMBAT` specifically for `"target"` and `"targettarget"` using `frame:RegisterUnitEvent("UNIT_COMBAT", "target", "targettarget")`.
+   - Event signature: `UNIT_COMBAT(unitTarget, event, flagText, amount, schoolMask)`
+     - Route `"target"` events to anchor next to my Target nameplate frame.
+     - Route `"targettarget"` events to anchor next to my Target-of-Target nameplate frame (only render if that frame is currently visible/shown).
+
+4. **CRITICAL — WoW: Forever Secret Values (`C_Secrets`) Compliance:**
+   - During combat in WoW: Forever, `amount` (and potentially `flagText` or `schoolMask`) are returned as **Secret Values** (`issecretvalue(val) == true`).
+   - **NEVER** perform arithmetic (`amount > 0`), boolean truthiness checks, string concatenation/formatting (`string.format("%d", amount)`), table lookups (`schoolColors[schoolMask]`), or `fontString:GetStringWidth()` on a secret value—doing so will cause immediate Lua taint/secret-value errors in combat.
+   - **Safe display rule:**
+     - For numeric damage/healing events (`"WOUND"`, `"HEAL"`), pass `amount` **directly** into `fontString:SetText(amount)`.
+     - For non-numeric outcomes (`"MISS"`, `"DODGE"`, `"PARRY"`, `"BLOCK"`, `"RESIST"`, `"ABSORB"`, `"IMMUNE"`), display the localized global string (e.g., `_G[event]` or `event`).
+     - Before inspecting `flagText` (e.g., checking `flagText == "CRITICAL"` to bump font size) or `schoolMask` (to tint text by damage school), always guard with `(not issecretvalue or not issecretvalue(val))` / `canaccessvalue(val)`. If the value is secret, fall back cleanly to default font size and default color (e.g., yellow/white for damage, green for heals).
+
+5. **Frame Pooling & Animation:**
+   - Use a small reusable pool of `FontString` objects (e.g., 20–30 pooled elements) so zero frames or tables are allocated during combat.
+   - Anchor spawned text just to the right (or configurable X/Y offset) of the Target or Target-of-Target nameplate frame.
+   - Apply a slight horizontal stagger or vertical offset per sequential hit so rapid hits don't stack illegibly on top of each other.
+   - Animate each `FontString` using an `AnimationGroup` (`Translation` upward ~30–40px + `Alpha` fade-out over ~1.0–1.2 seconds) and return it to the pool in `OnFinished`.
+   - Clear/hide active floating text cleanly when target changes (`PLAYER_TARGET_CHANGED`) or when the Target-of-Target frame hides so orphaned numbers don't float over empty space.
+
+---
+
+### What I Need From You
+First inspect my existing addon files to see:
+1. How my **Target** nameplate and **Target-of-Target** nameplate frames are named, anchored, and shown/hidden.
+2. How my addon initializes events and saved variables.
+
+Then integrate this floating combat text module cleanly into my existing codebase, matching my addon's coding style and file structure.

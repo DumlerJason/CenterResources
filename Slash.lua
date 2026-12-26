@@ -18,6 +18,7 @@ SlashCmdList["CENTERRESOURCES"] = function(msg)
         ns.DB.general.locked = true; ns.Refresh(); ns.RefreshOptions()
         ns.Print("locked")
     elseif cmd == "reset" then
+        ns.RestoreCombatTextCVars()      -- first: wiping loses the values to put back
         wipe(ns.DB); ns.CopyDefaults(ns.DEFAULTS, ns.DB)
         ns.Refresh(); ns.RefreshOptions()
         ns.Print("all settings reset")
@@ -26,7 +27,13 @@ SlashCmdList["CENTERRESOURCES"] = function(msg)
     elseif cmd == "auras" then
         for _, line in ipairs(ns.DescribeAuraState()) do ns.Print(line) end
     elseif cmd == "predict" then
-        for _, line in ipairs(ns.DescribePrediction()) do ns.Print(line) end
+        if arg1 == "test" then
+            for _, line in ipairs(ns.PredictionTest(arg2)) do ns.Print(line) end
+        elseif arg1 and arg1 ~= "" then
+            ns.Print("unknown /cr predict option '" .. arg1 .. "' (use /cr predict or /cr predict test [seconds])")
+        else
+            for _, line in ipairs(ns.DescribePrediction()) do ns.Print(line) end
+        end
     elseif cmd == "layout" then
         ns.Print("current Edit Mode layout: " .. tostring(ns.layoutKey))
     elseif cmd == "plates" or cmd == "mobs" then
@@ -102,9 +109,31 @@ SlashCmdList["CENTERRESOURCES"] = function(msg)
         -- /cr rangetest [unit]   which range / visibility APIs give a usable answer on THIS client (unit defaults to target)
         -- Run it on a hostile target out of combat and again in combat, and on a nameplate unit (e.g. nameplate1).
         for _, line in ipairs(ns.API.Unit.RangeProbe(arg1 ~= "" and arg1 or "target")) do ns.Print(line) end
+    elseif cmd == "textures" then
+        -- /cr textures = preview window of every Textures2 file; /cr textures list = what the client reports for each
+        if arg1 == "list" then
+            for _, line in ipairs(ns.DescribeTextures()) do ns.Print(line) end
+        else
+            ns.Print("texture preview " .. (ns.ToggleTexturePreview() and "shown" or "hidden"))
+        end
+    elseif cmd == "bars" then
+        for _, line in ipairs(ns.DescribeBars()) do ns.Print(line) end
+    elseif cmd == "fct" then
+        -- /cr fct          option state, how many events arrived, the engine's CVars
+        -- /cr fct on|off   our numbers (off also puts the engine's numbers back)
+        -- /cr fct test     sample numbers on the plates that are showing
+        if arg1 == "on" or arg1 == "off" then
+            ns.DB.general.combatText = (arg1 == "on")
+            ns.Refresh(); ns.RefreshOptions()
+            ns.Print("combat text " .. arg1)
+        elseif arg1 == "test" then
+            if not ns.TestCombatText() then ns.Print("combat text test: it must be on, and a target nameplate showing") end
+        else
+            for _, line in ipairs(ns.DescribeCombatText()) do ns.Print(line) end
+        end
     elseif cmd == "errors" then
         ns.Print(ns.lastError and ("last error: " .. ns.lastError) or "no errors recorded")
     else
-        ns.Print("/cr = settings, /cr unlock, /cr lock, /cr reset, /cr layout, /cr pet, /cr auras, /cr predict, /cr plates, /cr rangetest, /cr otherplates, /cr targetplate, /cr totplate, /cr castbar, /cr elite, /cr mem, /cr errors")
+        ns.Print("/cr = settings, /cr unlock, /cr lock, /cr reset, /cr layout, /cr pet, /cr auras, /cr predict [test], /cr plates, /cr rangetest, /cr otherplates, /cr targetplate, /cr totplate, /cr castbar, /cr elite, /cr fct [on|off|test], /cr textures, /cr bars, /cr mem, /cr errors")
     end
 end

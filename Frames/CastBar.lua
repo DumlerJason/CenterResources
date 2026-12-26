@@ -17,6 +17,7 @@ local ADDON, ns = ...
 -- only while a bar is showing and hides it if the client stops reporting the cast (a missed stop event).
 local API = ns.API
 local CAST = ns.Style.CAST
+local W = ns.Widgets
 
 local entries = {}      -- { unit, bar, label, enabled = fn, place = fn|nil, active, mode, where }
 ns.CastBarEntries = entries
@@ -29,20 +30,20 @@ local REMAINING = DIR and DIR.RemainingTime or 1
 ------------------------------------------------------------
 -- Widget
 ------------------------------------------------------------
--- bgAlpha: opacity of the black background behind the bar (default 0.6; the Target plate passes 1 so nothing shows through)
-function ns.NewCastBar(parent, height, fontSize, bgAlpha)
-    local bar = CreateFrame("StatusBar", nil, parent)
+-- `height` = the height of the FILL; the bar is drawn with the Border1 artwork (opaque background, border 9 px / 5 px
+-- outside the fill), so the caller anchors the fill and leaves room for the border.
+function ns.NewCastBar(parent, height, fontSize)
+    local bar = W.MakeBar(parent, 1)
     bar:SetHeight(height)
-    bar:SetStatusBarTexture(ns.FLAT)
+    W.SetBarTexture(bar, W.BarPath())
     bar:SetMinMaxValues(0, 1)
     bar:SetValue(0)
     bar:EnableMouse(false)
-    bar.bg = bar:CreateTexture(nil, "BACKGROUND")
-    bar.bg:SetPoint("TOPLEFT", -1, 1)
-    bar.bg:SetPoint("BOTTOMRIGHT", 1, -1)
-    bar.bgAlpha = bgAlpha or 0.6
-    bar.bg:SetColorTexture(0, 0, 0, bar.bgAlpha)
-    bar.text = bar:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    -- only used by the channel fallback (no Duration API): a colour behind the fill that the dark fill grows over
+    bar.drain = bar:CreateTexture(nil, "BACKGROUND", nil, 1)
+    bar.drain:SetAllPoints(bar)
+    bar.drain:Hide()
+    bar.text:ClearAllPoints()
     local font = bar.text:GetFont()
     bar.text:SetFont(font, fontSize, "OUTLINE")
     bar.text:SetTextColor(1, 1, 1)                     -- the spell name is always white
@@ -50,6 +51,7 @@ function ns.NewCastBar(parent, height, fontSize, bgAlpha)
     bar.text:SetPoint("RIGHT", bar, "RIGHT", -2, 0)
     bar.text:SetJustifyH("CENTER")
     if bar.text.SetWordWrap then bar.text:SetWordWrap(false) end
+    bar.text:SetDrawLayer("OVERLAY", 3)
     bar:SetAlpha(0)
     return bar
 end
@@ -80,7 +82,7 @@ local function Start(e, kind, name, s, t)
 
     local col = (kind == "channel") and CAST.channelColor or CAST.castColor
     bar:SetStatusBarColor(col[1], col[2], col[3])
-    bar.bg:SetColorTexture(0, 0, 0, bar.bgAlpha)
+    bar.drain:Hide()
     bar:SetScript("OnUpdate", nil)
     pcall(bar.text.SetText, bar.text, name)            -- a secret name goes straight into SetText
 
@@ -93,7 +95,8 @@ local function Start(e, kind, name, s, t)
         mode = "times"
         if kind == "channel" then                       -- drain: dark fill grows over the green background
             bar:SetStatusBarColor(0, 0, 0, 0.6)
-            bar.bg:SetColorTexture(col[1], col[2], col[3], 1)
+            bar.drain:SetColorTexture(col[1], col[2], col[3], 1)
+            bar.drain:Show()
         end
         OnUpdateTimes(bar)
         bar:SetScript("OnUpdate", OnUpdateTimes)
@@ -196,12 +199,12 @@ ev:SetScript("OnEvent", function(_, event, unit) ns.Safe(ns.OnCastBarEvent, even
 ------------------------------------------------------------
 -- The Target FRAME's bar (called from ns.LayoutBlock, out of combat)
 ------------------------------------------------------------
--- Under the health bar (below the name when the name is shown), exactly as long as the health bar.
+-- Under the health bar (below the name when the name is shown); its fill is exactly as long as the health bar's fill.
 function ns.LayoutFrameCastBar(b)
     if b.unit ~= "target" then return end
     if not b.castbar then
         local bar = ns.NewCastBar(b.root, CAST.frameH, CAST.frameFont)
-        bar:SetFrameLevel(b.root:GetFrameLevel() + 1)
+        W.SetBarLevel(bar, b.root:GetFrameLevel() + 1)
         b.castbar = bar
         b.castEntry = ns.RegisterCastBar({
             unit = "target", bar = bar, label = "Target frame",
@@ -210,7 +213,8 @@ function ns.LayoutFrameCastBar(b)
         b.castEntry.where = "under the target frame"
     end
     local c = ns.Cfg("target")
-    local dy = CAST.frameGap + (c.showName and CAST.frameNameH or 0)
+    -- fill to fill: the health bar's bottom border + the gap + the cast bar's top border (+ the name when it is shown)
+    local dy = ns.Style.BAR.padY + CAST.frameGap + ns.Style.BAR.padY + (c.showName and CAST.frameNameH or 0)
     local bar = b.castbar
     bar:ClearAllPoints()
     bar:SetPoint("TOPLEFT", b.health, "BOTTOMLEFT", 0, -dy)
